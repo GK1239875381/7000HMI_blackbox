@@ -1,0 +1,20 @@
+#bbox-view { padding:18px; color:#193c38; font-size:14px; background:white; border-radius:12px }
+#bbox-view .bb-head,#bbox-view .bb-alert,#bbox-view .bb-controls {display:flex; align-items:center; flex-wrap:wrap; gap:12px 24px}
+#bbox-view select,#bbox-view button {max-width:100%; border:1px solid #bdd3cf; border-radius:7px; padding:8px; background:white; color:#164e46; font:inherit; cursor:pointer}
+#bbox-view .bb-head {justify-content:space-between}
+#bbox-view .bb-alert {margin:16px 0 8px; padding:12px; background:#fff4e9; color:#923d12; border-radius:6px}
+#bbox-view details {padding:8px 0}
+#bbox-view summary {cursor:pointer}
+#bbox-view .bb-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:1px; margin:10px 0}
+#bbox-view .bb-grid div {display:flex; justify-content:space-between; background:#f1f6f6; padding:8px}
+#bbox-view .bb-controls {background:#f2f7f6; padding:10px; position:sticky; top:0; z-index:2; margin-top:8px}
+#bbox-view input {vertical-align:middle; accent-color:#00796d; width:min(23vw,320px)}
+#bbox-view output {font-weight:bold; font-variant-numeric:tabular-nums}
+#bbox-view h3 {margin:20px 0 4px; font-size:16px}
+#bbox-view small {display:block; color:#536a68; font-size:12px}
+#bbox-view .bb-lane {display:grid; grid-template-columns:min(32%,160px) 1fr; gap:8px; padding:10px 0; border-bottom:1px solid #deebea; align-items:center; break-inside:avoid}
+#bbox-view strong {display:block; color:var(--ink); font-size:19px; margin:3px 0; font-variant-numeric:tabular-nums}
+#bbox-view .bb-wave {position:relative; cursor:crosshair; min-width:0}
+#bbox-view .bb-wave:after {content:""; position:absolute; left:var(--cursor); top:0; bottom:16px; width:1px; background:#d44a40}
+#bbox-view svg {display:block; width:100%; height:88px; background-color:#fafcfc; background-image:linear-gradient(#e2ecec 1px,transparent 1px),linear-gradient(90deg,#e2ecec 1px,transparent 1px); background-size:10% 25%}
+#bbox-view .bb-axis {display:flex; justify-content:space-between; font:11px/16px monospace; color:#607873}

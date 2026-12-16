@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="484" viewBox="0 0 800 484">
+  <title>模拟铭牌 · 仅供演示</title>
+  <rect width="800" height="484" fill="#f2f6f6"/>
+  <rect width="800" height="80" fill="#134e48"/>
+  <g font-family="Arial, Microsoft YaHei, sans-serif" font-size="24" fill="#172e36">
+    <g fill="white" font-weight="bold">
+      <text x="32" y="51" font-size="30">HD9X 系列高压变频器</text>
+      <text x="768" y="49" text-anchor="end">模拟铭牌 · 仅供演示</text>
+    </g>
+    <path d="M32 195H768 M32 381H768" stroke="#9aafad" stroke-width="2"/>
+    <text x="32" y="124">产品型号　HD90S-G066/1800-DB</text>
+    <text x="32" y="166">出厂编号　DEMO00000001</text>
+    <text x="32" y="235">变频器容量　1800 kVA</text>
+    <text x="414" y="235">变频器功率　1400 kW</text>
+    <text x="32" y="275">输入电压　3PH 6.6 kV</text>
+    <text x="414" y="275">输出电压　3PH 0～6.6 kV</text>
+    <text x="32" y="315">输入频率　50 Hz</text>
+    <text x="414" y="315">输出频率　0～50 Hz</text>
+    <text x="32" y="355">输入功率因数　&gt;0.95</text>
+    <text x="414" y="355">防护等级　IP42</text>
+    <text x="32" y="423">冷却方式　强迫风冷</text>
+    <text x="414" y="423">总重量　7.75 t</text>
+    <text x="32" y="463" font-size="20" fill="#456462">INOVANCE　苏州汇川技术有限公司</text>
+  </g>
+</svg>

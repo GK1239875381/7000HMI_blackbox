@@ -1,0 +1,24 @@
+<UserControl x:Class="BlackBox.App.Waveforms.WaveformView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,8">
+            <TextBlock x:Name="TargetTimeText" DockPanel.Dock="Right" />
+            <TextBlock Text="通道预览" FontWeight="SemiBold" />
+        </DockPanel>
+        <DataGrid x:Name="ChannelGrid" Grid.Row="1" IsReadOnly="True" AutoGenerateColumns="False"
+                  CanUserAddRows="False" HeadersVisibility="Column" AutomationProperties.Name="通道预览">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="通道 ID" Binding="{Binding Id}" Width="*" />
+                <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="*" />
+                <DataGridTextColumn Header="单位" Binding="{Binding Unit}" Width="80" />
+                <DataGridTextColumn Header="采样点" Binding="{Binding SampleCount}" Width="80" />
+                <DataGridTextColumn Header="采样段" Binding="{Binding SegmentCount}" Width="80" />
+            </DataGrid.Columns>
+        </DataGrid>
+    </Grid>
+</UserControl>

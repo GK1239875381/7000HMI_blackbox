@@ -1,0 +1,73 @@
+{
+  "formatVersion": 1,
+  "recording": {
+    "title": "模拟记录：压力尖峰与反馈延迟",
+    "isSimulated": true,
+    "timeline": {
+      "startOffset": "00:00:00",
+      "endOffset": "00:00:10",
+      "offsetOriginLabel": "记录起点",
+      "absoluteOrigin": "2026-01-15T08:30:00+00:00"
+    },
+    "channels": [
+      {
+        "id": "pressure",
+        "name": "出口压力",
+        "unit": "bar",
+        "segments": [
+          { "samples": [
+            { "offset": "00:00:00", "value": 2.0 },
+            { "offset": "00:00:01", "value": 2.0 },
+            { "offset": "00:00:02", "value": 2.0 },
+            { "offset": "00:00:03", "value": 2.0 },
+            { "offset": "00:00:04", "value": 2.0 },
+            { "offset": "00:00:05", "value": 2.0 },
+            { "offset": "00:00:05.100", "value": 8.5 },
+            { "offset": "00:00:05.110", "value": 2.0 },
+            { "offset": "00:00:06", "value": 2.1 },
+            { "offset": "00:00:07", "value": 2.1 }
+          ] },
+          { "samples": [
+            { "offset": "00:00:08", "value": 2.0 },
+            { "offset": "00:00:09", "value": 2.0 },
+            { "offset": "00:00:10", "value": 2.0 }
+          ] }
+        ]
+      },
+      {
+        "id": "run-command",
+        "name": "运行指令",
+        "unit": "0/1",
+        "segments": [
+          { "samples": [
+            { "offset": "00:00:00", "value": 0 },
+            { "offset": "00:00:04.900", "value": 0 },
+            { "offset": "00:00:05", "value": 1 },
+            { "offset": "00:00:05.100", "value": 1 },
+            { "offset": "00:00:05.400", "value": 1 },
+            { "offset": "00:00:10", "value": 1 }
+          ] }
+        ]
+      },
+      {
+        "id": "run-feedback",
+        "name": "运行反馈",
+        "unit": "0/1",
+        "segments": [
+          { "samples": [
+            { "offset": "00:00:00", "value": 0 },
+            { "offset": "00:00:05", "value": 0 },
+            { "offset": "00:00:05.300", "value": 0 },
+            { "offset": "00:00:05.400", "value": 1 },
+            { "offset": "00:00:05.500", "value": 1 },
+            { "offset": "00:00:10", "value": 1 }
+          ] }
+        ]
+      }
+    ],
+    "events": [
+      { "offset": "00:00:05.100", "name": "模拟压力尖峰", "description": "出口压力达到 8.5 bar。" },
+      { "offset": "00:00:05.400", "name": "模拟反馈变化", "description": "比运行指令晚 400 ms。" }
+    ]
+  }
+}

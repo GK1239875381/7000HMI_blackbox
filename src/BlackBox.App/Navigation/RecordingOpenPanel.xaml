@@ -1,0 +1,32 @@
+<UserControl x:Class="BlackBox.App.Navigation.RecordingOpenPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <StackPanel Orientation="Horizontal">
+            <Button x:Name="OpenSampleButton" Content="打开模拟样例" Click="OpenSample_Click"
+                    Padding="14,7" Margin="0,0,8,0" />
+            <Button x:Name="OpenFileButton" Content="打开文件…" Click="OpenFile_Click" Padding="14,7" />
+        </StackPanel>
+        <ScrollViewer Margin="0,10,0,0" MaxHeight="72" VerticalScrollBarVisibility="Auto">
+            <TextBlock x:Name="StatusText" Text="请选择现场 ZIP 或打开模拟样例。"
+                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </ScrollViewer>
+        <TextBlock x:Name="RecordingTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock x:Name="RecordingInfo" TextWrapping="Wrap" />
+        <StackPanel x:Name="EventPanel" Visibility="Collapsed" Margin="0,14,0,0">
+            <DockPanel Margin="0,0,0,8">
+                <CheckBox x:Name="FiberOnlyCheckBox" Content="只看光纤误码" DockPanel.Dock="Right" Click="FilterEvents_Click" />
+                <TextBlock x:Name="EventCountText" Text="记录事件" FontWeight="SemiBold" />
+            </DockPanel>
+            <DataGrid x:Name="EventGrid" Height="220" IsReadOnly="True" AutoGenerateColumns="False"
+                      CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column"
+                      EnableRowVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                      SelectionMode="Single" SelectionChanged="EventGrid_SelectionChanged" AutomationProperties.Name="记录事件">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="记录时间 / 相对偏移" Binding="{Binding Time}" Width="235" />
+                    <DataGridTextColumn Header="事件与涉及单元" Binding="{Binding Name}" Width="*" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

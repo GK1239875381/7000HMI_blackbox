@@ -1,0 +1,31 @@
+{
+  "formatVersion": 1,
+  "recording": {
+    "title": "模拟记录：仅有相对时间",
+    "isSimulated": true,
+    "timeline": {
+      "startOffset": "-00:00:02",
+      "endOffset": "00:00:03",
+      "offsetOriginLabel": "触发点"
+    },
+    "channels": [
+      {
+        "id": "motor-current",
+        "name": "电机电流",
+        "unit": "A",
+        "segments": [
+          { "samples": [
+            { "offset": "-00:00:02", "value": 0 },
+            { "offset": "-00:00:01", "value": 0 },
+            { "offset": "00:00:00", "value": 3 },
+            { "offset": "00:00:00.500", "value": 2 },
+            { "offset": "00:00:03", "value": 1 }
+          ] }
+        ]
+      }
+    ],
+    "events": [
+      { "offset": "00:00:00", "name": "模拟触发" }
+    ]
+  }
+}

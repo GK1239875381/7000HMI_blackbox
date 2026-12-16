@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/BlackBox.App/BlackBox.App.csproj" />
+  <Project Path="src/BlackBox.Core/BlackBox.Core.csproj" />
+  <Project Path="src/BlackBox.Readers/BlackBox.Readers.csproj" />
+</Solution>
