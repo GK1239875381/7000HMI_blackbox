@@ -44,6 +44,9 @@ async function prepareFactoryParameterPhoto(croppedPhoto, threshold, radius) {
 }
 
 const factoryRowHeight = 85;
+const rectifiedHeight = 800;
+const codeColumnDistance = 0.90;
+const rowSpacing = 0.1235;
 const factoryColumns = [
   [[0.033, 0.221], [0.253, 0.465], [0.762, 0.893]],
   [[0.915, 1.117], [1.152, 1.380], [1.618, 1.790]]
@@ -57,9 +60,13 @@ function parameterColumnGroups(group) {
   return group === "FF" ? factoryColumns : group === "F1" ? motorColumns : changedColumns;
 }
 
+function fixedParameterLayout(height) {
+  return { scale: height, top: height * 0.100, pitch: height * rowSpacing };
+}
+
 function parameterTableLayout(screen, group) {
   const { width, height } = screen;
-  const fixed = { scale: height, top: height * 0.100, pitch: height * 0.1235 };
+  const fixed = fixedParameterLayout(height);
   if (group === "FF") return fixed;
   // The first column gives the row spacing even when a photo cuts off the bottom of the HMI display.
   const x = Math.round(width * 0.021);
@@ -87,7 +94,99 @@ function parameterTableLayout(screen, group) {
       if (supported >= 3 && (!best || score > best.score)) best = { first, pitch, score };
     }
   }
-  return best ? { scale: best.pitch / 0.1235, top: best.first - best.pitch * 0.372, pitch: best.pitch } : fixed;
+  return best ? { scale: best.pitch / rowSpacing, top: best.first - best.pitch * 0.372, pitch: best.pitch } : fixed;
+}
+
+function locateParameterGrid(lines) {
+  // Treat uncertain letters and separators as geometry hints only.
+  const points = lines.filter(line => /^[A-Z][A-Z0-9][.:‐‑–—−-][A-Z0-9]{2,3}$/i.test(line.text.trim()))
+    .map(line => ({ line, x: line.x + line.width / 2, y: line.y + line.height / 2 }))
+    .sort((a, b) => a.x - b.x);
+  if (points.length < 8) return null;
+  let split = 1;
+  for (let i = 2; i < points.length; i++) {
+    if (points[i].x - points[i - 1].x > points[split].x - points[split - 1].x) split = i;
+  }
+  const sides = [points.slice(0, split), points.slice(split)];
+  const gap = points[split].x - points[split - 1].x;
+  if (sides.some(side => side.length < 3 || side.length > 6 || side.at(-1).x - side[0].x > gap * 0.18)) return null;
+  const first = Math.min(...points.map(p => p.y));
+  const pitch = gap * rowSpacing / codeColumnDistance;
+  const anchors = [];
+  // Fit x and y as functions of row number. Keep gaps where a code was obscured.
+  function fit(side, sideIndex) {
+    const sorted = side.sort((a, b) => a.y - b.y);
+    let row = Math.round((sorted[0].y - first) / pitch);
+    const indexed = [];
+    for (const point of sorted) {
+      if (indexed.length) {
+        const delta = Math.round((point.y - indexed.at(-1).y) / pitch);
+        if (delta < 1) return null;
+        row += delta;
+      }
+      if (row > 5) return null;
+      indexed.push({ ...point, row });
+      anchors[sideIndex * 6 + row] = point.line;
+    }
+    const mean = fn => indexed.reduce((sum, p) => sum + fn(p), 0) / indexed.length;
+    const center = mean(p => p.row);
+    const variance = mean(p => (p.row - center) ** 2);
+    const dx = mean(p => (p.row - center) * p.x) / variance;
+    const dy = mean(p => (p.row - center) * p.y) / variance;
+    const x = mean(p => p.x) - center * dx;
+    const y = mean(p => p.y) - center * dy;
+    if (Math.abs(dy - pitch) > pitch * 0.22 || indexed.some(p => Math.abs(y + dy * p.row - p.y) > pitch * 0.15)) return null;
+    return { x, y, dx, dy };
+  }
+  const [left, right] = sides.map(fit);
+  if (!left || !right || Math.abs(left.y - right.y) > pitch * 0.45) return null;
+  return { left, right, anchors };
+}
+
+// Use the two column axes and their pitch ratio to undo perspective on the table plane.
+// Sample all six rows from the original photo, including regions outside the brightness crop.
+function rectifyParameterGrid(source, { left, right }) {
+  const height = rectifiedHeight;
+  const gray = source.getContext("2d");
+  gray.filter = "grayscale(1)";
+  gray.drawImage(source, 0, 0);
+  const pixels = gray.getImageData(0, 0, source.width, source.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(height * 1.82);
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  const output = context.createImageData(canvas.width, height);
+  output.data.fill(255);
+  const { data, width } = pixels;
+  for (let x = 0; x < canvas.width; x++) {
+    const t = (x / height - 0.122) / codeColumnDistance;
+    const u = t / (t + (1 - t) * right.dy / left.dy);
+    const interpolate = (a, b) => a + (b - a) * u;
+    const baseX = interpolate(left.x, right.x);
+    const baseY = interpolate(left.y, right.y);
+    const dx = interpolate(left.dx, right.dx);
+    const dy = interpolate(left.dy, right.dy);
+    for (let y = 0; y < height; y++) {
+      const row = (y / height - 0.146) / rowSpacing;
+      const sx = baseX + row * dx;
+      const sy = baseY + row * dy;
+      if (sx < 0 || sy < 0 || sx >= width - 1 || sy >= pixels.height - 1) continue;
+      const i = Math.floor(sx);
+      const j = Math.floor(sy);
+      const a = sx - i;
+      const b = sy - j;
+      const start = 4 * (j * width + i);
+      const next = start + 4 * width;
+      const value = (1 - b) * ((1 - a) * data[start] + a * data[start + 4])
+        + b * ((1 - a) * data[next] + a * data[next + 4]);
+      const offset = 4 * (y * canvas.width + x);
+      output.data[offset] = output.data[offset + 1] = output.data[offset + 2] = value;
+    }
+  }
+  context.putImageData(output, 0, 0);
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Unable to rectify table")), "image/png");
+  });
 }
 
 function cleanFactoryCell(context, region) {
@@ -257,14 +356,14 @@ function decimalPosition(characters, digitCount) {
   return marks.length === 1 ? marks[0].index : null;
 }
 
-async function readFactoryCells(preparedPhoto, signal, group, language = "chi_sim") {
+async function readFactoryCells(preparedPhoto, signal, group, language = "chi_sim", fixedLayout) {
   const screen = await createImageBitmap(await preparedPhoto);
   const layoutCanvas = document.createElement("canvas");
   layoutCanvas.width = screen.width;
   layoutCanvas.height = screen.height;
   const layoutContext = layoutCanvas.getContext("2d");
-  if (group !== "FF") layoutContext.drawImage(screen, 0, 0);
-  const layout = parameterTableLayout(group === "FF" ? screen
+  if (!fixedLayout && group !== "FF") layoutContext.drawImage(screen, 0, 0);
+  const layout = fixedLayout ?? parameterTableLayout(group === "FF" ? screen
     : layoutContext.getImageData(0, 0, screen.width, screen.height), group);
   const atlas = document.createElement("canvas");
   const cellWidth = 230;
@@ -499,14 +598,20 @@ function selectFactoryUnit(readings, group, detectedUnit) {
     ? detectedUnit : "";
 }
 
-async function readSupplementalParameters(cropped, photo, signal, group, detectedRows) {
+function hasUnitInk(reading) {
+  // A narrow vertical rule can span almost the entire unit crop after rectification.
+  const shape = reading.shape;
+  return reading.visible && !(shape && shape.bottom - shape.top > factoryRowHeight * 0.7 && shape.ratio < 0.25);
+}
+
+async function readSupplementalParameters(cropped, photo, signal, group, detectedRows, fixedLayout) {
   const alternatePhoto = prepareFactoryParameterPhoto(cropped, 4, 3);
-  const { layout, cells: primary } = await readFactoryCells(photo, signal, group);
-  const { layout: alternateLayout, cells: alternate } = await readFactoryCells(alternatePhoto, signal, group, group === "changed" ? "eng" : "chi_sim");
+  const { layout, cells: primary } = await readFactoryCells(photo, signal, group, "chi_sim", fixedLayout);
+  const { layout: alternateLayout, cells: alternate } = await readFactoryCells(alternatePhoto, signal, group, group === "changed" ? "eng" : "chi_sim", fixedLayout);
   const extraPhoto = group === "changed" ? prepareFactoryParameterPhoto(cropped, 1, 2) : null;
   const unfiltered = extraPhoto ? await readChangedParameterCodes(extraPhoto, signal, layout) : null;
   const codes = unfiltered ? changedParameterCodes(primary, alternate, unfiltered) : sequentialParameterCodes(primary, alternate, group);
-  if (!codes.some(Boolean)) return [];
+  if (!codes.some(Boolean) && !(fixedLayout && detectedRows.some(row => row.code))) return [];
   const raw = await readFactorySettings(photo, signal, "chi_sim", layout, group);
   const alternateRaw = await readFactorySettings(alternatePhoto, signal, "chi_sim", alternateLayout, group);
   const english = await readFactorySettings(photo, signal, "eng", layout, group);
@@ -514,20 +619,34 @@ async function readSupplementalParameters(cropped, photo, signal, group, detecte
   return codes.flatMap((code, index) => {
     const [code1, value1, unit1] = primary[index];
     const [code2, value2, unit2] = alternate[index];
+    const anchor = fixedLayout && detectedRows.find(row => row.slot === index && row.code);
+    if (anchor && !code) code = anchor.code;
     const unresolved = group === "changed" && code1.visible && code2.visible && value1.visible && value2.visible;
     if (!code && !unresolved) return [];
     const value = selectFactorySetting([value1, value2, raw[index], alternateRaw[index], english[index], fine[index]], group);
     const detected = detectedRows.find(row => row.slot === index && row.code && row.code === code);
-    const unit = selectFactoryUnit([unit1, unit2], group, detected?.unitCandidate);
+    let unit = selectFactoryUnit([unit1, unit2], group, detected?.unitCandidate);
+    if (fixedLayout && !unit && detected?.unitCandidate && [unit1, unit2].some(word =>
+      word.confidence >= 40 && normalizedParameterUnit(word.text) === detected.unitCandidate)) {
+      unit = detected.unitCandidate;
+    }
     const candidates = !code && unfiltered ? [...new Set([code1, code2, unfiltered[index]]
       .map(word => normalizeMixedParameterCode(word.text)).filter(Boolean))] : [];
-    return [{ code, candidates, slot: index, value, unit, unitNeedsReview: !unit && unit1.visible && unit2.visible }];
+    return [{ code, candidates, slot: index, value, unit, unitNeedsReview: !unit && hasUnitInk(unit1) && hasUnitInk(unit2) }];
   });
 }
 
+// Only the O/0 ambiguity and the separator may be weak in a corroborating code.
+function corroboratesParameterCode(line, candidate) {
+  if (!line || line.confidence < 40) return false;
+  const text = line.text.toUpperCase().replace(/[.:]/, "-");
+  if (!/^[A-Z][0-9A-FO]-\d{2,3}$/.test(text) || text[0] + text.slice(1).replace("O", "0") !== candidate) return false;
+  return line.scores.every((score, i) => score >= 0.8 || i === 2 || (i === 1 && candidate[i] === "0"));
+}
+
 // Map detected text back to physical slots before comparing any codes, values or units.
-function parseDetectedParameterRows(lines, pixels, group) {
-  const layout = parameterTableLayout(pixels, group);
+function parseDetectedParameterRows(lines, pixels, group, grid) {
+  const layout = grid ? fixedParameterLayout(pixels.height) : parameterTableLayout(pixels, group);
   const columns = parameterColumnGroups(group);
   const slots = Array.from({ length: 12 }, () => [[], [], []]);
   for (const line of lines) {
@@ -540,20 +659,22 @@ function parseDetectedParameterRows(lines, pixels, group) {
       if (column >= 0) slots[side * 6 + row][column].push(line);
     }
   }
-  function cellReading(parts) {
+  function cellReading(parts, minimum = 55) {
     // Join only adjacent fragments. Ignore isolated, faint screen noise.
-    const ordered = parts.filter(part => part.confidence >= 55 || /^[+\d.,−–-]+$/.test(part.text.trim())).sort((a, b) => a.x - b.x);
+    const ordered = parts.filter(part => part.confidence >= minimum || /^[+\d.,−–-]+$/.test(part.text.trim())).sort((a, b) => a.x - b.x);
     if (!ordered.length || ordered.some((part, i) => i && part.x - ordered[i - 1].x - ordered[i - 1].width > part.height)) return null;
     const text = ordered.map(part => part.text.normalize("NFKC").trim()).join("").replace(/[‐‑–—−]/g, "-");
     return { text, confidence: Math.min(...ordered.map(part => part.confidence)) };
   }
   return slots.flatMap(([codeParts, valueParts, unitParts], slot) => {
-    const id = cellReading(codeParts);
+    const id = cellReading(codeParts, grid ? 40 : 55);
     if (!id) return [];
     const literal = id.text.toUpperCase();
-    const candidate = group === "changed" ? normalizeMixedParameterCode(literal) : literal.replace(".", "-");
+    const candidate = group === "changed" ? normalizeMixedParameterCode(literal.replace(":", ".")) : literal.replace(".", "-");
     if (!mixedParameterCode.test(candidate) || (group !== "changed" && !candidate.startsWith(group + "-"))) return [];
-    const code = literal === candidate && id.confidence >= 80 ? candidate : null;
+    const matched = grid && codeParts.length === 1 && corroboratesParameterCode(grid.anchors[slot], candidate)
+      && corroboratesParameterCode(codeParts[0], candidate);
+    const code = (literal === candidate && id.confidence >= 80) || matched ? candidate : null;
     const reading = cellReading(valueParts);
     const text = reading?.text.toUpperCase();
     const value = reading?.confidence >= 80 && validParameterSetting(text, group) ? text : "";
@@ -587,19 +708,89 @@ function reconcileParameterRows(primary, secondary, group) {
   return [...bySlot.values()].filter(row => row.code || group === "changed").sort((a, b) => a.slot - b.slot);
 }
 
-async function readHmiParameterPhoto(image, signal, group) {
-  const cropped = prepareSoftwareVersionPhoto(image);
-  const photo = prepareFactoryParameterPhoto(cropped, 3, 2);
-  const rows = await readPhotoWithOcr(photo, signal, {
-    parse: (lines, pixels) => parseDetectedParameterRows(lines, pixels, group),
+function confirmSequentialCandidates(rows) {
+  for (const start of [0, 6]) {
+    const column = rows.filter(row => row.slot >= start && row.slot < start + 6);
+    const confirmed = column.filter(row => row.code);
+    if (confirmed.length < 4) continue;
+    const offsets = new Set(confirmed.map(row => Number(row.code.split("-")[1]) - row.slot));
+    if (offsets.size !== 1) continue;
+    const [offset] = offsets;
+    for (const row of column) {
+      if (!row.code && row.candidates.length === 1 && Number(row.candidates[0].split("-")[1]) === offset + row.slot) {
+        row.code = row.candidates[0];
+        row.candidates = [];
+      }
+    }
+  }
+}
+
+async function readParameterTable(cropped, signal, group, grid) {
+  const photo = grid ? null : prepareFactoryParameterPhoto(cropped, 3, 2);
+  const layout = grid ? fixedParameterLayout(rectifiedHeight) : undefined;
+  return readPhotoWithOcr(grid ? cropped : photo, signal, {
+    parse(lines, pixels) {
+      const rows = parseDetectedParameterRows(lines, pixels, group, grid);
+      if (grid && group !== "changed") confirmSequentialCandidates(rows);
+      return rows;
+    },
     needsReview: rows => rows.length < 12 || rows.some(row => !row.code || !row.value || !row.unit),
     async supplement(primary = []) {
-      const secondary = await readSupplementalParameters(cropped, photo, signal, group, primary);
+      const enhanced = photo ?? prepareFactoryParameterPhoto(cropped, 3, 2);
+      const secondary = await readSupplementalParameters(cropped, enhanced, signal, group, primary, layout);
       return reconcileParameterRows(primary, secondary, group);
     }
   });
+}
+
+function parameterCoverage(rows) {
+  const complete = rows.filter(row => row.code && row.value);
+  return new Set(complete.map(row => row.code)).size;
+}
+
+function selectParameterPage(first, corrected) {
+  const gain = parameterCoverage(corrected) - parameterCoverage(first);
+  const units = rows => rows.filter(row => row.code && row.value && row.unit).length;
+  if (gain < 0 || (!gain && units(corrected) <= units(first))) return first;
+  // The two crops may number rows differently. Only compare fields by unique code.
+  return corrected.map(row => {
+    if (!row.code) return row;
+    const matches = first.filter(other => other.code === row.code);
+    if (matches.length !== 1) return row;
+    const [previous] = matches;
+    const value = row.value && previous.value && row.value !== previous.value ? "" : row.value || previous.value;
+    const conflict = row.unit && previous.unit && row.unit !== previous.unit;
+    const unit = conflict ? "" : row.unit || previous.unit;
+    return { ...row, value, unit, unitNeedsReview: !unit && Boolean(conflict || row.unitNeedsReview) };
+  });
+}
+
+async function readHmiParameterPhoto(image, signal, group) {
+  let rows = await readParameterTable(prepareSoftwareVersionPhoto(image), signal, group);
+  if (parameterCoverage(rows) < 12 || rows.some(row => row.unitNeedsReview)) {
+    try {
+      const canvas = hmiPhotoCanvas(image);
+      const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+      const grid = await readPhotoWithOcr(pixels, signal, { parse: locateParameterGrid });
+      if (grid) {
+        const corrected = await readParameterTable(await rectifyParameterGrid(canvas, grid), signal, group, grid);
+        rows = selectParameterPage(rows, corrected);
+      }
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
   if (!rows.some(row => row.code)) return [];
   return rows.filter(row => row.code || group === "changed");
+}
+
+function describeParameterPhoto(rows) {
+  if (!rows.length) return "未识别到功能码 · 可重试";
+  const codes = rows.filter(row => row.code).length;
+  const values = rows.filter(row => row.value).length;
+  const units = rows.filter(row => row.unit).length;
+  const review = parameterCoverage(rows) < rows.length || rows.some(row => row.unitNeedsReview);
+  return "功能码 " + codes + " · 设定值 " + values + " · 单位 " + units + (review ? " · 待核对" : "");
 }
 
 function setupHmiParameters(card) {
@@ -611,7 +802,15 @@ function setupHmiParameters(card) {
   const summary = card.querySelector(".factory-summary");
   const table = card.querySelector(".factory-table-wrap");
   const photoHeading = card.querySelector(".software-photos h3");
-  const resultsHeading = card.querySelector(".factory-results h3");
+  const resultsHeading = card.querySelector(".factory-results > h3");
+  const form = card.querySelector(".parameter-entry form");
+  const feedback = card.querySelector(".parameter-feedback");
+  const { code: codeField, value: valueField, unit: unitField } = form.elements;
+  const prefix = group === "changed" ? "" : group + "-";
+  form.querySelector(".parameter-prefix").textContent = prefix;
+  codeField.placeholder = prefix ? "00" : "A0-05";
+  if (prefix) codeField.inputMode = "numeric";
+  form.setAttribute("aria-label", "手动添加 · " + title);
   upload.id = key + "-uploads";
   rows.id = key + "-result-rows";
   summary.id = key + "-summary";
@@ -622,11 +821,67 @@ function setupHmiParameters(card) {
   card.querySelector(".factory-results").setAttribute("aria-labelledby", resultsHeading.id);
   table.setAttribute("aria-labelledby", resultsHeading.id);
   const edits = new Map();
+  const manual = new Map();
   const correctedCodes = new WeakMap();
   const photoNumbers = new WeakMap();
   let nextPhotoNumber = 0;
   let currentResults = [];
   const displayFields = document.querySelectorAll(`input[data-parameter-code^="${group}-"]`);
+
+  function notify(message, error = false) {
+    feedback.classList.toggle("is-error", error);
+    feedback.textContent = message;
+  }
+
+  function findConflict(row, value, unit) {
+    if (!row) return;
+    const existingValue = row.querySelector('[data-property="value"]').value.trim();
+    const existingUnit = row.querySelector('[data-property="unit"]').value.trim();
+    if (existingValue && value && existingValue !== value) {
+      return { field: valueField, message: "设定值不一致（已有 " + existingValue + "，新输入 " + value + "），请核对。" };
+    }
+    if (existingUnit && unit && existingUnit !== unit) {
+      return { field: unitField, message: "单位不一致（已有 " + existingUnit + "，新输入 " + unit + "），请核对。" };
+    }
+    if (row.querySelector(".factory-issue") && row.classList.contains("needs-review")) {
+      return { field: valueField, message: "已有多条不同读数，请先在明细中核对。" };
+    }
+  }
+
+  form.addEventListener("input", () => notify(""));
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const enteredCode = codeField.value.trim().toUpperCase();
+    const code = prefix && /^\d$/.test(enteredCode) ? prefix + "0" + enteredCode : prefix + enteredCode;
+    const value = valueField.value.trim();
+    const unit = unitField.value.trim();
+    if (!mixedParameterCode.test(code)) {
+      notify(prefix ? "功能码只需输入 1 至 3 位数字，例如 07。" : "请输入完整功能码，例如 A0-05。", true);
+      codeField.select();
+      return;
+    }
+    if (!value) {
+      notify("请输入设定值。", true);
+      valueField.focus();
+      return;
+    }
+    const existing = rows.querySelector(`tr[data-code="${code}"]`);
+    const conflict = findConflict(existing, value, unit);
+    if (conflict) {
+      notify(code + " " + conflict.message, true);
+      conflict.field.select();
+      return;
+    }
+    const previous = manual.get(code);
+    manual.set(code, { code, value, unit: unit || previous?.unit || "" });
+    const edit = edits.get(code);
+    if (edit && !edit.value?.trim()) delete edit.value;
+    if (edit && unit && !edit.unit?.trim()) delete edit.unit;
+    render(currentResults);
+    notify(code + (existing ? " 已合并。" : " 已添加。"));
+    form.reset();
+    codeField.focus();
+  });
 
   function refreshSummary() {
     for (const field of displayFields) {
@@ -647,7 +902,7 @@ function setupHmiParameters(card) {
     const unidentified = rows.querySelectorAll('tr[data-code=""]').length;
     const missing = Array.from(rows.querySelectorAll("input[data-property=value]")).filter(input => !input.value.trim()).length;
     const unitsMissing = Array.from(rows.querySelectorAll("input[data-property=unit][placeholder]")).filter(input => !input.value.trim()).length;
-    summary.textContent = !total ? "添加参数照片后显示识别结果。"
+    summary.textContent = !total ? "暂无参数。"
       : "已整理 " + total + " 项参数" + (unidentified ? " · " + unidentified + " 个功能码待核对" : "")
         + (missing ? " · " + missing + " 项设定值待核对" : "")
         + (unitsMissing ? " · " + unitsMissing + " 项单位待核对" : "");
@@ -682,6 +937,15 @@ function setupHmiParameters(card) {
         parameters.set(rowKey, readings);
       }
     }
+    // Drop photo overrides when their last source disappears, even if a manual entry remains.
+    for (const code of edits.keys()) {
+      if (mixedParameterCode.test(code) && !parameters.has(code)) edits.delete(code);
+    }
+    for (const [code, entry] of manual) {
+      const readings = parameters.get(code) ?? [];
+      readings.push(entry);
+      parameters.set(code, readings);
+    }
     const active = document.activeElement;
     const editing = rows.contains(active) && active instanceof HTMLInputElement;
     const caret = editing ? [active.selectionStart, active.selectionEnd] : null;
@@ -689,11 +953,13 @@ function setupHmiParameters(card) {
     const entries = [...parameters].sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }));
     rows.replaceChildren(...entries.map(([rowKey, readings]) => {
       const { code } = readings[0];
+      const manualEntry = manual.get(code);
+      const photos = readings.filter(reading => reading.photo);
       const row = document.createElement("tr");
       row.dataset.code = code ?? "";
       row.dataset.rowKey = rowKey;
       const codeCell = row.insertCell();
-      const editsForCode = Object.assign({}, ...readings.map(reading => edits.get(reading.photoRow)), edits.get(rowKey));
+      const editsForCode = Object.assign({}, ...photos.map(reading => edits.get(reading.photoRow)), edits.get(rowKey));
       if (group === "changed") {
         const input = document.createElement("input");
         input.value = code ?? "";
@@ -709,8 +975,24 @@ function setupHmiParameters(card) {
             input.reportValidity();
             return;
           }
+          input.value = corrected;
           if (corrected === code) return;
-          for (const { photo, slot } of readings) {
+          const destination = rows.querySelector(`tr[data-code="${corrected}"]`);
+          const value = row.querySelector('[data-property="value"]').value.trim();
+          const unit = row.querySelector('[data-property="unit"]').value.trim();
+          const conflict = findConflict(destination, value, unit);
+          if (conflict) {
+            input.value = code ?? "";
+            notify(corrected + " " + conflict.message, true);
+            return;
+          }
+          if (manualEntry) {
+            manual.delete(code);
+            const target = manual.get(corrected);
+            manual.set(corrected, { code: corrected, value: value || target?.value || manualEntry.value,
+              unit: unit || target?.unit || manualEntry.unit });
+          }
+          for (const { photo, slot } of photos) {
             const slots = correctedCodes.get(photo) ?? new Map();
             slots.set(slot, corrected);
             correctedCodes.set(photo, slots);
@@ -719,6 +1001,7 @@ function setupHmiParameters(card) {
             edits.set(corrected, { ...editsForCode, ...edits.get(corrected) });
             edits.delete(rowKey);
           }
+          notify(destination ? corrected + " 已合并。" : "");
           render(currentResults);
         });
         codeCell.append(input);
@@ -743,15 +1026,34 @@ function setupHmiParameters(card) {
         if (property === "value" || unitNeedsReview) input.placeholder = "待核对";
         if (editing && active.closest("tr").dataset.rowKey === rowKey && active.dataset.property === property) resumeEditing = input;
         input.addEventListener("input", () => {
-          editsForCode[property] = input.value;
-          edits.set(rowKey, editsForCode);
+          if (manualEntry) manualEntry[property] = input.value.trim();
+          if (photos.length) {
+            editsForCode[property] = input.value;
+            edits.set(rowKey, editsForCode);
+          }
+          notify("");
           refreshSummary();
           updateReview();
         });
         row.insertCell().append(input);
       }
       const source = row.insertCell();
-      for (const photo of new Set(readings.map(reading => reading.photo))) {
+      if (manualEntry) {
+        const label = document.createElement("span");
+        label.className = "manual-source";
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "移除";
+        remove.setAttribute("aria-label", "移除手动录入的 " + code);
+        remove.addEventListener("click", () => {
+          manual.delete(code);
+          render(currentResults);
+          notify("已移除 " + code + " 的手动录入。");
+        });
+        label.append("手动录入", remove);
+        source.append(label);
+      }
+      for (const photo of new Set(photos.map(reading => reading.photo))) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "factory-source";
@@ -769,7 +1071,10 @@ function setupHmiParameters(card) {
       if (valueSet.size > 1 || unitSet.size > 1) {
         const issue = document.createElement("span");
         issue.className = "factory-issue";
-        issue.textContent = "照片读数不一致";
+        const differences = [];
+        if (valueSet.size > 1) differences.push("设定值 " + [...valueSet].join(" / "));
+        if (unitSet.size > 1) differences.push("单位 " + [...unitSet].join(" / "));
+        issue.textContent = (manualEntry ? "手动录入与照片读数不一致" : "照片读数不一致") + "（" + differences.join("，") + "）";
         source.append(issue);
       }
       updateReview();
@@ -786,10 +1091,7 @@ function setupHmiParameters(card) {
   return setupPhotoRecognition({
     label: "识别" + title,
     readPhoto: (image, signal) => readHmiParameterPhoto(image, signal, group),
-    describe: result => {
-      const count = result.filter(parameter => parameter.value).length;
-      return result.length ? "已读出 " + count + "/" + result.length + " 项设定值" : "未识别到功能码 · 可重试";
-    },
+    describe: describeParameterPhoto,
     render
   });
 }

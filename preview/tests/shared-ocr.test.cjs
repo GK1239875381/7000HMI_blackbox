@@ -69,6 +69,51 @@ test("unit corroboration requires both threshold images to agree with the detect
   assert.equal(ctx.selectFactoryUnit(words("%", "%"), "FF", ""), "");
 });
 
+test("perspective fitting uses each column's pitch and keeps gaps for obscured codes", () => {
+  const { locateParameterGrid } = loadReaders();
+  const lines = [];
+  for (let row = 0; row < 6; row++) {
+    if (row !== 1) lines.push(word("F1-0" + row, 80 - 3 * row, 300 + 84 * row));
+    lines.push(word("F1-" + String(6 + row).padStart(2, "0"), 680 - 2 * row, 315 + 77 * row));
+    lines.push(word("100.0", 220, 300 + 84 * row));
+  }
+  const grid = locateParameterGrid(lines.reverse());
+  assert.equal(Math.round(grid.left.dy), 84);
+  assert.equal(Math.round(grid.right.dy), 77);
+  assert.equal(grid.anchors[1], undefined);
+  assert.equal(grid.anchors[2].text, "F1-02");
+  assert.equal(grid.anchors[11].text, "F1-11");
+  assert.equal(locateParameterGrid(lines.filter(line => line.x < 500)), null);
+  assert.equal(locateParameterGrid([...lines, word("F1-22", 80, 305)]), null);
+});
+
+test("only a matching raw code can confirm a weak letter or separator on the rectified page", () => {
+  const { parseDetectedParameterRows } = loadReaders();
+  const label = { ...word("FO:02", 80, 108, 45), scores: [0.99, 0.45, 0.51, 0.99, 0.99] };
+  const parse = anchor => parseDetectedParameterRows(
+    [label, word("3", 240, 108)], { height: 800 }, "changed", { anchors: [anchor] })[0];
+  assert.equal(parse(label).code, "F0-02");
+  assert.equal(parse({ ...label, text: "FO:03" }).code, null);
+  assert.equal(parse({ ...label, scores: [0.99, 0.45, 0.51, 0.99, 0.48] }).code, null);
+  assert.equal(parse(undefined).code, null);
+});
+
+test("an incomplete crop cannot move a reading to a different code when the grid changes", () => {
+  const { selectParameterPage, describeParameterPhoto } = loadReaders();
+  const first = [{ code: "F1-03", slot: 4, value: "383.0", unit: "A" }];
+  const corrected = [
+    { code: "F1-03", slot: 3, value: "383.0", unit: "" },
+    { code: "F1-04", slot: 4, value: "42.50", unit: "Hz" }
+  ];
+  const rows = selectParameterPage(first, corrected);
+  assert.equal(rows[0].unit, "A");
+  assert.equal(rows[1].value, "42.50");
+  assert.equal(selectParameterPage(corrected, first), corrected);
+  assert.equal(selectParameterPage([{ ...first[0], value: "3830" }], corrected)[0].value, "");
+  const partial = [{ code: null, value: "62", unit: "" }, { code: "F8-96", value: "0.00", unit: "Hz" }];
+  assert.equal(describeParameterPhoto(partial), "功能码 1 · 设定值 2 · 单位 1 · 待核对");
+});
+
 test("disagreeing parameter codes or values cannot transfer readings between identifiers", () => {
   const { reconcileParameterRows } = loadReaders();
   const row = (slot, code, value, candidates = []) => ({ slot, code, value, candidates, unit: "" });

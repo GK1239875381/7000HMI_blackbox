@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from build_standalone import render
+from build_standalone import APP_VERSION, render
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +28,7 @@ def package():
         raise ValueError("Expected the offline waveform parser")
     guide = (ROOT / "README.md").read_text(encoding="utf-8")
     guide = guide.partition("## 从源码构建")[0].rstrip() + "\n"
+    guide = guide.replace("\n", f" · {APP_VERSION}\n", 1)
     guide = guide.replace("[日志信息交接说明](preview/LOG_INFO_HANDOFF.md)", "同目录的《日志信息交接说明.md》")
     guide = guide.replace("[黑匣子数据处理交接说明](preview/BBOX_HANDOFF.md)", "同目录的《黑匣子数据处理交接说明.md》")
     guide = re.sub(r"^1\. .*7000HmiBlackBox-offline\.zip.*$",

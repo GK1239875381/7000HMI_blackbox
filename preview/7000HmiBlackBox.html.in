@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>7000 HMI 黑匣子分析 · v0.3.0</title>
+<title>7000 HMI 黑匣子分析 · {{APP_VERSION}}</title>
 <style>
   :root {
     color-scheme: light;
@@ -35,11 +35,17 @@
     position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column;
     color: #ecfbf7; background: var(--rail); padding: 29px 17px 22px;
   }
-  .brand { display: flex; gap: 12px; align-items: center; margin: 0 6px 34px; }
+  .brand { display: flex; gap: 12px; align-items: flex-start; margin: 0 6px 22px; }
   .brand-mark { width: 39px; height: 39px; display: grid; place-items: center; background: #68e5bc; color: #093d33; border-radius: 10px; flex: none; }
   .brand-mark i { display: block; width: 20px; height: 19px; background: currentColor; clip-path: polygon(0 45%, 25% 45%, 40% 4%, 62% 79%, 75% 43%, 100% 43%, 100% 55%, 83% 55%, 59% 100%, 39% 26%, 32% 56%, 0 56%); }
   .brand strong { display: block; letter-spacing: .035em; line-height: 1.1; font-size: 17px; }
   .brand small { color: #9abdb5; font-size: 13px; display: block; margin-top: 6px; }
+  .brand-version {
+    display: block; width: fit-content; margin-top: 7px; padding: 2px 6px;
+    color: #8ceacb; background: #21443c; border-radius: 5px;
+    font-size: 12px; font-weight: 600; line-height: 1.35; font-variant-numeric: tabular-nums;
+    white-space: nowrap; user-select: all;
+  }
   .rail nav { display: grid; gap: 6px; }
   .rail nav button { width: 100%; border: 0; background: transparent; padding: 11px 12px; color: #b9d0cb; text-align: left; border-radius: 8px; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
   .rail nav button:hover { background: #203b36; color: white; }
@@ -242,6 +248,22 @@
   .software-unit-form .button { min-height: 33px; padding: 5px 8px; font-size: 13px; }
   .software-unit-notice { color: #882d24; font-size: 13px; margin: 6px 0 0; }
   .factory-results { min-width: 0; }
+  .parameter-entry { margin-bottom: 14px; }
+  .parameter-entry form { display: grid; grid-template-columns: 1fr 1.25fr 1fr max-content; align-items: end; gap: 8px; }
+  .parameter-entry label { display: grid; min-width: 0; gap: 4px; font-size: 13px; color: var(--muted); }
+  .parameter-code { display: flex; min-width: 0; }
+  .parameter-prefix:not(:empty) {
+    display: flex; align-items: center; padding: 0 8px; border: 1px solid var(--line); border-right: 0;
+    border-radius: 7px 0 0 7px; background: #f0f8f4; color: var(--green-dark); font: 650 14px var(--mono);
+  }
+  .parameter-prefix:not(:empty) + input { border-radius: 0 7px 7px 0; }
+  .parameter-entry .button { min-height: 33px; padding: 5px 12px; font-size: 13px; }
+  .parameter-feedback { margin: 8px 0 0; font-size: 13px; color: var(--green-dark); overflow-wrap: anywhere; }
+  .parameter-feedback:empty { display: none; }
+  .parameter-feedback.is-error { color: #882d24; }
+  .manual-source { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .manual-source button { padding: 3px 0; background: transparent; border: 0; color: #882d24; }
+  .manual-source button:hover { text-decoration: underline; }
   .factory-results .section-title { margin-bottom: 6px; font-size: 15px; }
   .factory-summary { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
   .factory-table-wrap { max-height: 470px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
@@ -360,6 +382,9 @@
     .software-layout { grid-template-columns: minmax(0, 1fr); }
     .software-photos .photo-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
   }
+  @container (max-width: 490px) {
+    .parameter-entry form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   @container (max-width: 390px) {
     .software-versions { grid-template-columns: minmax(0, 1fr); }
     .software-unit-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) max-content; }
@@ -368,13 +393,14 @@
   }
   @media (max-width: 720px) {
     .layout { display: block; }
-    .rail { height: auto; position: static; padding: 11px 14px; flex-direction: row; align-items: center; gap: 12px; justify-content: space-between; }
-    .brand { margin: 0; gap: 6px; }
+    .rail { height: auto; position: static; padding: 11px 14px; flex-flow: row wrap; align-items: center; gap: 12px; justify-content: space-between; }
+    .brand { margin: 0; gap: 6px; align-items: center; }
     .brand-mark { width: 28px; height: 28px; border-radius: 6px; }
     .brand-mark i { width: 16px; height: 14px; }
     .brand strong { font-size: 14px; white-space: nowrap; }
+    .brand-version { margin-top: 3px; padding: 0; background: transparent; }
     .brand small, .rail-status, .nav-symbol { display: none; }
-    .rail nav { display: flex; gap: 2px; }
+    .rail nav { display: flex; gap: 2px; flex-wrap: wrap; }
     .rail nav button { width: auto; padding: 7px 6px; white-space: nowrap; font-size: 13px; }
     main { padding: 17px 12px 24px; }
     .page-header { flex-wrap: wrap; gap: 11px; margin-bottom: 14px; }
@@ -393,8 +419,6 @@
   @media (max-width: 540px) {
     .parameter-grid { grid-template-columns: minmax(0, 1fr); }
     .nameplate-field.emphasis, .nameplate-field.manufacturer { grid-column: 1 / -1; }
-    .rail { flex-wrap: wrap; }
-    .rail nav { width: 100%; flex-wrap: wrap; }
   }
   @media (pointer: coarse) {
     main input:not([type="checkbox"]):not([type="file"]), main .filters select { font-size: 16px; }
@@ -408,7 +432,11 @@
   <aside class="rail">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"><i></i></span>
-      <div><strong>7000 HMI</strong><small>黑匣子分析</small></div>
+      <div>
+        <strong>7000 HMI</strong>
+        <small>黑匣子分析</small>
+        <span class="brand-version">{{APP_VERSION}}</span>
+      </div>
     </div>
     <nav aria-label="工作区">
       <button type="button" id="nav-events" aria-current="page"><span class="nav-symbol lines" aria-hidden="true"></span>现场信息总览</button>
@@ -418,7 +446,7 @@
       <button type="button" id="nav-channels"><span class="nav-symbol grid" aria-hidden="true"></span>通道预览</button>
       <button type="button" id="nav-parameters"><span class="nav-symbol settings" aria-hidden="true"></span>系统参数</button>
     </nav>
-    <div class="rail-status"><strong><span class="dot"></span>离线版 v0.3.0</strong>文件在此浏览器中读取</div>
+    <div class="rail-status"><strong><span class="dot"></span>离线版</strong>文件在此浏览器中读取</div>
   </aside>
   <main>
     <p class="message" id="startup-notice" role="status">此页面需要 JavaScript。请将完整的 HTML 附件保存到本机，并用支持 JavaScript 的浏览器打开。</p>
@@ -726,13 +754,13 @@
           </div>
         </section>
         <section class="card parameter-card factory-card" aria-labelledby="factory-heading" data-parameter-key="factory" data-parameter-group="FF">
-          <header><h2 class="section-title" id="factory-heading">FF 组厂家参数</h2><p>添加各页照片，按功能码汇总设定值和单位。</p></header>
+          <header><h2 class="section-title" id="factory-heading">FF 组厂家参数</h2><p>可手动录入或添加照片，按功能码汇总。</p></header>
         </section>
         <section class="card parameter-card factory-card" aria-labelledby="motor-heading" data-parameter-key="motor" data-parameter-group="F1">
-          <header><h2 class="section-title" id="motor-heading">F1 组电机参数</h2><p>添加各页照片，按功能码汇总设定值和单位。</p></header>
+          <header><h2 class="section-title" id="motor-heading">F1 组电机参数</h2><p>可手动录入或添加照片，按功能码汇总。</p></header>
         </section>
         <section class="card parameter-card factory-card" aria-labelledby="changed-heading" data-parameter-key="changed" data-parameter-group="changed">
-          <header><h2 class="section-title" id="changed-heading">用户更改参数</h2><p>添加已修改参数的各页照片，合并重复的功能码。</p></header>
+          <header><h2 class="section-title" id="changed-heading">用户更改参数</h2><p>可手动录入或添加照片，合并重复的功能码。</p></header>
         </section>
       </div>
     </section>
@@ -743,8 +771,18 @@
           <div class="parameter-photos"></div>
         </section>
         <section class="factory-results">
+          <div class="software-group parameter-entry">
+            <h3>手动添加</h3>
+            <form autocomplete="off" spellcheck="false">
+              <label>功能码<span class="parameter-code"><span class="parameter-prefix"></span><input type="text" name="code" required></span></label>
+              <label>设定值<input type="text" name="value" required></label>
+              <label>单位（选填）<input type="text" name="unit"></label>
+              <button class="button primary" type="submit">添加参数</button>
+            </form>
+            <p class="parameter-feedback" role="status"></p>
+          </div>
           <h3 class="section-title">参数明细</h3>
-          <p class="factory-summary" role="status">添加参数照片后显示识别结果。</p>
+          <p class="factory-summary" role="status">暂无参数。</p>
           <div class="factory-table-wrap" tabindex="0" role="region" hidden>
             <table class="factory-table">
               <thead><tr><th scope="col">功能码</th><th scope="col" class="factory-value">设定值</th><th scope="col" class="factory-unit">单位</th><th scope="col">来源</th></tr></thead>

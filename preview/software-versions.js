@@ -1,6 +1,6 @@
 "use strict";
 
-function prepareSoftwareVersionPhoto(image, enhance = false) {
+function hmiPhotoCanvas(image) {
   const source = document.createElement("canvas");
   const scale = Math.min(1, 2300 / Math.max(image.naturalWidth, image.naturalHeight));
   source.width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -8,8 +8,13 @@ function prepareSoftwareVersionPhoto(image, enhance = false) {
   const sourceContext = source.getContext("2d", { willReadFrequently: true });
   sourceContext.imageSmoothingQuality = "high";
   sourceContext.drawImage(image, 0, 0, source.width, source.height);
+  return source;
+}
+
+function prepareSoftwareVersionPhoto(image, enhance = false) {
+  const source = hmiPhotoCanvas(image);
   const { width, height } = source;
-  const pixels = sourceContext.getImageData(0, 0, width, height).data;
+  const pixels = source.getContext("2d").getImageData(0, 0, width, height).data;
   function isScreen(x, y) {
     const index = (y * width + x) * 4;
     const red = pixels[index];

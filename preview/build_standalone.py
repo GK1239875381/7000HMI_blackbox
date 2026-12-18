@@ -6,10 +6,14 @@ import re
 from pathlib import Path
 
 
+APP_VERSION = "v0.4.0-beta.3"
+
+
 def render():
     source = Path(__file__).resolve().parent
     page = source / "7000HmiBlackBox.html"
     html = page.with_suffix(".html.in").read_text(encoding="utf-8")
+    html = html.replace("{{APP_VERSION}}", APP_VERSION)
 
     html = html.replace('<link rel="stylesheet" href="bbox.css">',
                         "<style>" + (source / "bbox.css").read_text(encoding="utf-8") + "</style>")
