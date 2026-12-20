@@ -305,8 +305,17 @@
   .photo-dialog { width: min(920px, calc(100% - 24px)); max-width: none; max-height: calc(100% - 24px); padding: 0; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--paper); }
   .photo-dialog::backdrop { background: #132826b0; }
   .photo-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
-  .photo-dialog h2 { margin: 0; overflow-wrap: anywhere; font-size: 15px; }
+  .photo-dialog h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+  .photo-pager { display: flex; align-items: center; gap: 10px; }
+  .photo-pager .button { padding-inline: 10px; color: var(--green-dark); }
+  #photo-position { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
   .photo-dialog img { width: 100%; max-height: 75vh; display: block; object-fit: contain; background: #eef5f2; }
+  .photo-dialog:has(.photo-pager:not([hidden])) img { height: min(75vh, calc(100dvh - 90px)); }
+  @media (max-width: 620px) {
+    .photo-dialog header { flex-wrap: wrap; gap: 8px; padding: 8px 10px; }
+    .photo-pager { order: 1; width: 100%; justify-content: space-between; }
+    .photo-dialog:has(.photo-pager:not([hidden])) img { height: min(75vh, calc(100dvh - 134px)); }
+  }
   .nav-symbol.log { border-radius: 2px; width: 13px; height: 16px; margin-inline: 1px; }
   .nav-symbol.log::after { content: ""; width: 7px; height: 1px; background: currentColor; box-shadow: 0 3px, 0 -3px; }
   #log-view { container-type: inline-size; }
@@ -808,7 +817,15 @@
       </li>
     </template>
     <dialog class="photo-dialog" id="photo-dialog" aria-labelledby="photo-title">
-      <header><h2 id="photo-title"></h2><form method="dialog"><button type="submit" class="button" autofocus>关闭</button></form></header>
+      <header>
+        <h2 id="photo-title"></h2>
+        <div class="photo-pager" role="group" aria-label="照片翻页" hidden>
+          <button type="button" id="photo-prev" class="button" aria-keyshortcuts="ArrowLeft">上一张</button>
+          <span id="photo-position" role="status"></span>
+          <button type="button" id="photo-next" class="button" aria-keyshortcuts="ArrowRight">下一张</button>
+        </div>
+        <form method="dialog"><button type="submit" class="button" autofocus>关闭</button></form>
+      </header>
       <img id="photo-full" alt="">
     </dialog>
   </main>
@@ -818,6 +835,7 @@
 <script src="nameplate-ocr.js"></script>
 <script src="software-versions.js"></script>
 <script src="hmi-parameters.js"></script>
+<script src="bbox-scope.js"></script>
 <script src="bbox.js"></script>
 <script src="log-info.js"></script>
 <script>
@@ -1097,7 +1115,7 @@ function compareFiberUnits(left, right) {
 function buildFieldRecord(title, data, simulated = false) {
   if (!data.events.length && !data.fiber.length && data.boxes?.length) {
     return { title, simulated, boxes:data.boxes, events:[], channels:[], optical:null,
-      diagnostics:data.diagnostics, clock:{type:"relative",label:"按采样点显示"}, start:0, end:0 };
+      diagnostics:data.diagnostics, clock:{type:"relative",label:"相对故障时间"}, start:0, end:0 };
   }
   if (!data.events.length && !data.fiber.length) throw new Error("导出中没有可读取的记录。" + (data.diagnostics[0] ? " " + data.diagnostics[0] : ""));
   data.events.sort((a, b) => a.time - b.time);
@@ -1273,7 +1291,7 @@ function createDemo() {
     { time: origin + 38 * 60000, kind: "fault", name: "多级故障记录", source: "模拟 multierr/20261128.csv" },
     { time: origin + 94 * 60000, kind: "parameter", name: "参数修改 f509", source: "模拟 fcmodify/20261128.csv" }
   ];
-  return buildFieldRecord("光纤误码模拟记录", { fiber, events, diagnostics: [] }, true);
+  return buildFieldRecord("光纤误码模拟记录", { fiber, events, diagnostics: [], boxes: [Bbox.demo()] }, true);
 }
 
 // Presentation and interaction. All strings supplied by input files use textContent.
@@ -1284,7 +1302,7 @@ const views = {
   events: { title: "现场信息总览", description: "查看当前导入记录中的全部事件。" },
   log: { title: "日志信息", description: "点选两条日志，查看区间内的全部记录和相对时间。" },
   fiber: { title: "光纤信息", description: "按设备日期和单元查看光纤误码记录。" },
-  bbox: { title: "黑匣子波形", description: "按采样点查看快环和慢环，核对故障与配置。" },
+  bbox: { title: "黑匣子波形", description: "滚轮缩放横轴或纵轴，双击坐标轴复位。故障零点暂按第 301 点。" },
   channels: { title: "通道预览", description: "查看当前导入记录的通道和采样信息。" },
   parameters: { title: "系统参数", description: "按类别添加现场照片，查阅设备信息与参数设置。" }
 };
@@ -1434,12 +1452,57 @@ function switchView(view) {
   }
 }
 
-function openPhotoPreview(title, src, alt) {
-  text("photo-title", title);
+function setupPhotoPreview() {
+  const dialog = byId("photo-dialog");
+  const title = byId("photo-title");
   const image = byId("photo-full");
-  image.src = src;
-  image.alt = alt;
-  byId("photo-dialog").showModal();
+  const pager = dialog.querySelector(".photo-pager");
+  const previous = byId("photo-prev");
+  const next = byId("photo-next");
+  let photos = [];
+  let index = 0;
+
+  function display(position) {
+    const photo = photos[position];
+    if (!photo) return;
+    index = position;
+    title.textContent = title.title = photo.title;
+    image.alt = photo.alt;
+    image.src = photo.src;
+    text("photo-position", (index + 1) + " / " + photos.length);
+    const focused = document.activeElement;
+    previous.disabled = index === 0;
+    next.disabled = index === photos.length - 1;
+    if (focused === previous && previous.disabled) next.focus();
+    if (focused === next && next.disabled) previous.focus();
+  }
+
+  previous.addEventListener("click", () => display(index - 1));
+  next.addEventListener("click", () => display(index + 1));
+  dialog.addEventListener("keydown", event => {
+    if (pager.hidden || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    display(index + (event.key === "ArrowLeft" ? -1 : 1));
+  });
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    photos = [];
+    image.removeAttribute("src");
+  });
+
+  return (category, selected) => {
+    const list = selected.closest(".photo-list");
+    const images = list ? Array.from(list.querySelectorAll(".photo-thumb img")) : [selected];
+    photos = images.map(thumbnail => ({
+      title: list ? category + " · " + thumbnail.alt : category,
+      alt: list ? category + "照片 · " + thumbnail.alt : thumbnail.alt,
+      src: thumbnail.src
+    }));
+    pager.hidden = photos.length < 2;
+    display(images.indexOf(selected));
+    dialog.showModal();
+  };
 }
 
 function setupNameplateFields() {
@@ -1497,7 +1560,7 @@ function setupNameplateFields() {
     show("nameplate-example-photo", showingExample);
     updateDeviceInfo();
   });
-  photo.addEventListener("click", () => openPhotoPreview("模拟铭牌示例", image.src, image.alt));
+  photo.addEventListener("click", () => openPhotoPreview("模拟铭牌示例", image));
   return values => {
     let filled = 0;
     let preserved = 0;
@@ -1627,7 +1690,8 @@ function setupPhotoPicker(card, photoActions) {
       name.textContent = file.name;
       name.title = file.name;
       thumbnail.setAttribute("aria-label", "查看照片 · " + file.name);
-      thumbnail.addEventListener("click", () => openPhotoPreview(category + " · " + file.name, url, category + "照片"));
+      image.alt = file.name;
+      thumbnail.addEventListener("click", () => openPhotoPreview(category, image));
       const remove = item.querySelector(".photo-remove");
       remove.setAttribute("aria-label", "移除照片 · " + file.name);
       const photo = { item, image, filename: file.name };
@@ -2105,7 +2169,7 @@ async function openSelection(files, directory) {
 
 byId("site-name").addEventListener("input", updateHeaderSiteName);
 updateHeaderSiteName();
-byId("open-demo").addEventListener("click", () => renderRecord(createDemo(), state.view === "log" ? "log" : "fiber"));
+byId("open-demo").addEventListener("click", () => renderRecord(createDemo(), ["log","bbox"].includes(state.view) ? state.view : "fiber"));
 function showImportOptions(visible) {
   show("import-options", visible);
   byId("open-import").setAttribute("aria-expanded", String(visible));
@@ -2141,6 +2205,7 @@ for (const type of ["file", "directory"]) {
   });
 }
 for (const name of Object.keys(views)) byId("nav-" + name).addEventListener("click", () => switchView(name));
+const openPhotoPreview = setupPhotoPreview();
 const nameplatePhotos = setupNameplatePhotos(setupNameplateFields());
 const softwarePhotos = setupSoftwareVersions();
 for (const card of byId("parameters-view").querySelectorAll(".parameter-card")) {
@@ -2150,9 +2215,6 @@ for (const card of byId("parameters-view").querySelectorAll(".parameter-card")) 
   setupPhotoPicker(card, photoActions);
 }
 for (const group of document.querySelectorAll(".additional-photo-groups > section")) setupPhotoPicker(group);
-byId("photo-dialog").addEventListener("close", event => {
-  if (!event.currentTarget.open) byId("photo-full").removeAttribute("src");
-});
 byId("query").addEventListener("input", applyFilters);
 byId("unit-filter").addEventListener("change", applyFilters);
 byId("fiber-column-options").addEventListener("change", () => {

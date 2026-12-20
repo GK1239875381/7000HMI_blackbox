@@ -1,20 +1,257 @@
-#bbox-view { padding:18px; color:#193c38; font-size:14px; background:white; border-radius:12px }
-#bbox-view .bb-head,#bbox-view .bb-alert,#bbox-view .bb-controls {display:flex; align-items:center; flex-wrap:wrap; gap:12px 24px}
-#bbox-view select,#bbox-view button {max-width:100%; border:1px solid #bdd3cf; border-radius:7px; padding:8px; background:white; color:#164e46; font:inherit; cursor:pointer}
-#bbox-view .bb-head {justify-content:space-between}
-#bbox-view .bb-alert {margin:16px 0 8px; padding:12px; background:#fff4e9; color:#923d12; border-radius:6px}
-#bbox-view details {padding:8px 0}
+#bbox-view .scope {
+  --ink:#182f2c;--green:#00715e;--rule:#d6e1df;--muted:#536c67;--paper:#fff;
+  --screen:#060a0d;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  --axis:59px;--end:19px;--trace:1.65;
+  background:var(--paper);color:var(--ink);font:13px/1.4 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  color-scheme:light;border-radius:10px;overflow:hidden;container-type:inline-size;box-shadow:inset 0 0 0 1px var(--rule);
+}
+#bbox-view .scope * {box-sizing:border-box}
+#bbox-view .scope :is(button,input,select){margin:0;font:inherit;color:inherit;min-width:0}
+#bbox-view .scope button{border:0;padding:0;background:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;cursor:pointer}
+#bbox-view .scope svg{display:block}
+#bbox-view .scope .ic {width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+#bbox-view .scope .bar{display:flex;align-items:center;background:#132e2a;color:#f7fffc;padding:0 15px;height:56px;gap:12px}
+#bbox-view .scope .logo{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:650;letter-spacing:.03em;white-space:nowrap}
+#bbox-view .scope .logo .ic{background:#68e5bc;stroke:#103d32;border-radius:7px;width:29px;height:29px;padding:4px;stroke-width:2.1}
+#bbox-view .scope .filename{min-width:0;margin-right:auto;display:flex;gap:8px;align-items:center;color:#deeee9;padding-left:15px;border-left:1px solid #44615b;font:13px/1.6 var(--mono)}
+#bbox-view .scope .filename span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#bbox-view .scope .filename .ic{color:#9dbcb5}
+#bbox-view .scope .bar button{border-radius:6px;background:#24453e;border:1px solid #46655f;padding:7px 12px;font-weight:550}
+#bbox-view .scope .bar button:hover {filter:brightness(1.14)}
+#bbox-view .scope .desk {display:flex;position:relative;min-height:390px}
+#bbox-view .scope .channel-rail{background:#eff5f3;width:36px;flex:none;border-left:1px solid var(--rule)}
+#bbox-view .scope .channel-rail button{width:100%;color:#006c58;font-size:13px;font-weight:600;flex-direction:column;padding:15px 0;gap:9px}
+#bbox-view .scope .channel-rail span{writing-mode:vertical-rl;letter-spacing:.16em}
+#bbox-view .scope .channel-rail button:hover,#bbox-view .scope .foot button:hover{background:#dceee9}
+#bbox-view .scope .monitor{background:var(--screen);flex:1 1 0;min-width:0;position:relative;display:flex;flex-direction:column;color:#d7e4e7}
+#bbox-view .scope .bank{flex:1;display:flex;flex-direction:column;min-height:0;position:relative}
+#bbox-view .scope .lane{flex:1;min-height:89px;display:flex;flex-direction:column;border-top:1px solid #324044}
+#bbox-view .scope .lane:first-child{border:0}
+#bbox-view .scope .legend{display:flex;align-items:center;padding:8px 10px 4px 0;min-height:34px;gap:7px}
+#bbox-view .scope .group{width:var(--axis);text-align:center;flex:none;font-size:11px;color:#a6bcc0;white-space:nowrap;font-weight:550}
+#bbox-view .scope .keys{display:flex;align-items:center;gap:4px clamp(12px,3cqw,38px);flex-wrap:wrap}
+#bbox-view .scope .key{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px}
+#bbox-view .scope input[type=checkbox]{accent-color:var(--green);width:14px;height:14px;cursor:pointer;flex:none}
+#bbox-view .scope .key input{accent-color:var(--color);width:13px;height:13px}
+#bbox-view .scope .key button{color:#e2ebef}
+#bbox-view .scope .key [aria-pressed=true],#bbox-view .scope .key button:hover{color:var(--color);text-decoration:underline;text-underline-offset:3px}
+#bbox-view .scope .key b{font:550 13px/1 var(--mono);min-width:5ch;color:var(--color)}
+#bbox-view .scope .plot{margin:8px var(--end) 14px var(--axis);position:relative;flex:1;cursor:crosshair;min-height:42px;touch-action:pan-y;user-select:none}
+#bbox-view .scope .trace{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#bbox-view .scope .y,#bbox-view .scope .x{position:absolute;white-space:nowrap;font:11px/1 var(--mono);color:#99abb3;pointer-events:none}
+#bbox-view .scope .y{right:calc(100% + 9px);transform:translateY(-50%)}
+#bbox-view .scope .x{transform:translateX(-50%);top:5px}
+#bbox-view .scope .tick{position:absolute;inset-block:0;width:1px;background:repeating-linear-gradient(#344149 0 2px,transparent 2px 5px)}
+#bbox-view .scope .ytick{position:absolute;left:0;right:0;height:1px;background:repeating-linear-gradient(90deg,#344149 0 2px,transparent 2px 5px)}
+#bbox-view .scope .zero{background:#58686d}
+#bbox-view .scope .cursor{position:absolute;top:0;bottom:0;width:1px;background:#ffda74;pointer-events:none}
+#bbox-view .scope .sample-dot{display:block;position:absolute;transform:translate(-43%,-50%);width:7px;height:7px;border-radius:50%;background:var(--color);box-shadow:0 0 0 1.5px var(--screen)}
+#bbox-view .scope .ruler{position:relative;margin:0 var(--end) 0 var(--axis)}
+#bbox-view .scope .cp{position:absolute;top:0;transform:translateX(-50%);padding:3px 5px;color:#231d0c;border-radius:3px;background:#ffda74;font:600 11px var(--mono)}
+#bbox-view .scope .cp:before{position:absolute;content:"";top:-4px;left:calc(50% - 4px);border-bottom:5px solid #ffda74;border-inline:4px solid transparent}
+#bbox-view .scope .navline{display:flex;align-items:center;gap:7px;padding:5px var(--end) 10px 0;font-size:11px;color:#9fb4b9}
+#bbox-view .scope .navline>span{width:calc(var(--axis) - 7px);text-align:center}
+#bbox-view .scope .overview{position:relative;background:#162125;flex:1;height:27px;touch-action:none;cursor:ew-resize}
+#bbox-view .scope .viewspan{position:absolute;inset-block:0;background:#5ae8bc16;border-block:1px solid #4b9f8c;cursor:grab}
+#bbox-view .scope .handle{position:absolute;top:-1px;bottom:-1px;background:#73dabe;width:10px;border-radius:3px;cursor:ew-resize}
+#bbox-view .scope .handle:after{content:"";position:absolute;top:7px;bottom:7px;left:3px;width:4px;border-inline:1px solid #235245;box-sizing:border-box}
+#bbox-view .scope .handle:first-child{left:-5px}
+#bbox-view .scope .handle:last-child{right:-5px}
+#bbox-view .scope .foot{display:flex;align-items:center;gap:14px;padding-right:15px;height:41px;border:1px solid var(--rule);background:#f4f8f7;color:var(--muted);font-size:12px}
+#bbox-view .scope .foot button{height:100%;padding:0 14px;color:#006854;font-size:13px;font-weight:600;border-right:1px solid var(--rule)}
+#bbox-view .scope .foot .point{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+#bbox-view .scope .foot strong{color:var(--green);font-family:var(--mono)}
+#bbox-view .scope .drawer{background:var(--paper);width:207px;flex:none;border-left:1px solid var(--rule);padding-bottom:5px}
+#bbox-view .scope .drawer-head{display:flex;align-items:center;padding:0 9px 0 13px;gap:6px;height:40px;border-bottom:1px solid var(--rule);color:#005949;background:#edf6f3;font-weight:600}
+#bbox-view .scope .drawer-head button{width:24px;height:26px;border-radius:4px}
+#bbox-view .scope .drawer-head button:hover,#bbox-view .scope .drawer-head button[aria-pressed=true]{background:#d3ebe4}
+#bbox-view .scope .drawer-head b{margin-right:auto}
+#bbox-view .scope .drawer label,#bbox-view .scope .folder{display:flex;align-items:center;gap:8px;min-height:25px;padding:0 11px;cursor:pointer}
+#bbox-view .scope .drawer label:hover{background:#eff6f4}
+#bbox-view .scope .drawer .folder{background:#f1f5f4;font-size:12px;font-weight:600;height:31px;gap:5px}
+#bbox-view .scope .drawer .folder label{flex:1;padding:0}
+#bbox-view .scope .drawer .all{font-weight:600;height:34px;padding-left:13px}
+#bbox-view .scope .drawer .choice{padding-left:33px;font-size:12px}
+#bbox-view .scope .drawer small{margin-left:auto;color:var(--muted);font:11px var(--mono)}
+#bbox-view .scope .swatch{width:10px;height:10px;display:inline-block;border-radius:2px;background:var(--color);flex:none}
+#bbox-view .scope .config{border:1px solid var(--rule);border-top:0;background:#fff;color:#182f2c;color-scheme:only light}
+#bbox-view .scope .config :is(table,tbody,tr,td,.signal-name,select,option,.picker){
+ color:#182f2c!important;-webkit-text-fill-color:#182f2c!important;background-color:#fff;color-scheme:only light;opacity:1
+}
+#bbox-view .scope .config .signal-name{font-weight:550;background-color:transparent}
+#bbox-view .scope .config .picker{display:inline-block;position:relative;width:min(92px,100%);vertical-align:middle}
+#bbox-view .scope .config .picker.narrow{width:min(62px,100%)}
+#bbox-view .scope .config .picker:after{content:"";position:absolute;top:8px;right:8px;width:5px;height:5px;border:solid #36554f;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}
+#bbox-view .scope .config .picker select{appearance:none;-webkit-appearance:none;cursor:pointer;display:block;padding:0 17px 0 7px;line-height:22px}
+#bbox-view .scope .config table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:12px}
+#bbox-view .scope .config :is(td,th){text-align:center;border-bottom:1px solid #e6edeb;padding:3px 5px;height:32px;vertical-align:middle}
+#bbox-view .scope .config th{font-weight:500;color:#49635f;height:28px;background:#f3f7f6}
+#bbox-view .scope .config :is(td,th):first-child{text-align:left;width:27%;padding-left:18px}
+#bbox-view .scope .config tr:last-child td{border-bottom:none}
+#bbox-view .scope .config tr:hover td{background:#f5faf8}
+#bbox-view .scope .config .swatch{margin-right:9px}
+#bbox-view .scope .config :is(input,select){vertical-align:middle}
+#bbox-view .scope .config :is(select,input[type=color]){padding:1px 5px;height:24px;border:1px solid #c8d6d3;border-radius:4px;background:white;width:min(92px,100%)}
+#bbox-view .scope .config select.num{width:min(62px,100%);text-align:center}
+#bbox-view .scope .config input[type=color]{padding:2px 3px;cursor:pointer}
+#bbox-view .scope .config input[type=color]::-webkit-color-swatch-wrapper{padding:1px}
+#bbox-view .scope .config input[type=color]::-webkit-color-swatch{border:none;border-radius:2px}
+#bbox-view .scope .config .dash{color:#8ca09c}
+#bbox-view .scope .floating{position:absolute;z-index:3;pointer-events:none;background:#152124;border:1px solid #445357;border-radius:6px;padding:8px 10px;font-size:12px;box-shadow:0 4px 18px #0007}
+#bbox-view .scope .floating>div{display:grid;grid-template-columns:10px minmax(90px,1fr) 46px;align-items:center;gap:7px;line-height:21px}
+#bbox-view .scope .floating b{display:block;color:#ffda74;margin-bottom:4px}
+#bbox-view .scope .floating strong{text-align:right;font:650 12px var(--mono);color:var(--color)}
+#bbox-view .scope .key em{font-style:normal;font-size:11px;color:#fcce83}
+#bbox-view .scope .empty{margin:auto;padding:15px;color:#acbfbe;text-align:center}
+#bbox-view .scope .mixed{font-size:11px;color:#75532b}
+@container (max-width:760px){
+ #bbox-view .scope .bar{padding-inline:10px;gap:8px}
+ #bbox-view .scope .keys{column-gap:12px}
+ #bbox-view .scope .key{gap:4px;font-size:11px}
+ #bbox-view .scope .key b{font-size:11px}
+ #bbox-view .scope .drawer{width:184px}
+ #bbox-view .scope .drawer .choice{padding-left:22px}
+ #bbox-view .scope .channel-rail{width:32px}
+ #bbox-view .scope .foot{gap:8px;padding-right:8px}
+}
+@container (max-width:640px){
+ #bbox-view .scope .drawer{position:absolute;z-index:5;left:0;top:0;min-height:100%;box-shadow:5px 0 20px #0003}
+ #bbox-view .scope .logo span,#bbox-view .scope .filename .ic,#bbox-view .scope .count{display:none}
+ #bbox-view .scope .filename{border:0;padding:0;font-size:11px}
+ #bbox-view .scope .bar button{padding:6px;font-size:12px;gap:4px}
+ #bbox-view .scope .foot{height:auto;min-height:41px;flex-wrap:wrap;gap:4px}
+ #bbox-view .scope .foot button{min-height:40px;padding:0 10px}
+ #bbox-view .scope .config table{font-size:11px}
+ #bbox-view .scope .config :is(td,th){padding:3px 1px}
+ #bbox-view .scope .config :is(td,th):first-child{padding-left:5px;width:25%}
+ #bbox-view .scope .config .swatch{display:none}
+ #bbox-view .scope .config .picker select{padding:0 10px 0 2px}
+ #bbox-view .scope .config .picker:after{right:4px;width:4px;height:4px}
+ #bbox-view .scope .config th:nth-child(5){width:19%}
+ #bbox-view .scope .config th:nth-child(3){width:12%}
+ #bbox-view .scope .monitor{--axis:46px;--end:15px}
+ #bbox-view .scope .plot{min-height:52px}
+}
+@container (max-width:420px){
+ #bbox-view .scope .bar{flex-wrap:wrap;height:auto;padding:7px 9px}
+ #bbox-view .scope .logo span{display:inline;font-size:13px}
+ #bbox-view .scope .filename{order:4;width:100%;padding-left:1px}
+ #bbox-view .scope .logo{margin-right:auto;gap:4px}
+ #bbox-view .scope .logo .ic{width:22px;height:22px}
+ #bbox-view .scope .bar button .ic{width:14px}
+ #bbox-view .scope .bar button{padding:5px}
+ #bbox-view .scope .config :is(select,input[type=color]){font-size:10px}
+}
+#bbox-view .scope .faultmark{position:absolute;top:0;transform:translateX(-50%);border-top:10px solid #ff8984;border-inline:6px solid transparent;z-index:1;pointer-events:none}
+#bbox-view .scope .fault-pins{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#bbox-view .scope .nodata{position:absolute;inset-block:0;display:grid;place-items:center;background:repeating-linear-gradient(135deg,#15232688 0 1px,#0b1216a8 1px 8px);pointer-events:none;font-size:11px;color:#99abb3;white-space:nowrap}
+#bbox-view .scope .x.fault-label{color:#ff9894}
+#bbox-view .scope .monitor{--end:26px}
+#bbox-view .scope{--screen:#020405;--axis:56px;border-radius:6px}
+#bbox-view .scope .bar{height:42px;padding-inline:10px;gap:10px}
+#bbox-view .scope .logo{font-size:14px}
+#bbox-view .scope .logo .ic{width:24px;height:24px;border-radius:5px;padding:3px}
+#bbox-view .scope .bar button{padding:5px 11px;border-radius:4px;background:#24453e;border:1px solid #46655f;color:#f2fffc}
+#bbox-view .scope .bar button[aria-pressed=true]{background:#68e5bc;border-color:#68e5bc;color:#07362c}
+#bbox-view .scope .desk{min-height:clamp(390px,calc(100dvh - 225px),1100px)}
+#bbox-view .scope .channel-rail{width:29px}
+#bbox-view .scope .monitor{--end:21px}
+#bbox-view .scope .lane{min-height:118px;flex:1 0 auto}
+#bbox-view .scope .legend{padding:5px 5px 3px 0;min-height:29px;gap:0}
+#bbox-view .scope .group{font:11px/1.2 system-ui;color:#a1b6bd}
+#bbox-view .scope .keys{flex:1;gap:2px 18px}
+#bbox-view .scope .keys:has(>.key:nth-child(8):last-child){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:8px}
+#bbox-view .scope .monitor{container-type:inline-size}
+@container (max-width:670px){
+ #bbox-view .scope .keys:has(>.key:nth-child(8):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+#bbox-view .scope .keys:has(em){display:flex!important}
+#bbox-view .scope .key{gap:5px}
+#bbox-view .scope .key button{gap:4px;color:var(--color);padding:2px 0;line-height:18px}
+#bbox-view .scope .key input{accent-color:var(--color);height:12px;width:12px}
+#bbox-view .scope .key b{min-width:5.6ch;text-align:center;padding:3px 3px;font:500 12px/1 var(--mono);border-radius:2px}
+#bbox-view .scope .key [aria-pressed=true]{text-decoration:none;font-weight:650}
+#bbox-view .scope .key [aria-pressed=true] b{color:#030607;background:var(--color);font-weight:700}
+#bbox-view .scope .plot{margin:7px var(--end) 10px var(--axis);min-height:80px}
+#bbox-view .scope .y{color:var(--axis-color);right:calc(100% + 8px)}
+#bbox-view .scope .tick{background:repeating-linear-gradient(#324046 0 2px,transparent 2px 5px)}
+#bbox-view .scope .ytick{background:repeating-linear-gradient(90deg,#324046 0 3px,transparent 3px 6px)}
+#bbox-view .scope .zero{background:#526064}
+#bbox-view .scope .ruler{min-height:22px;cursor:ew-resize;user-select:none}
+#bbox-view .scope .ruler>*{pointer-events:none}
+#bbox-view .scope .sample-row{position:relative;height:22px}
+#bbox-view .scope .sample-row:only-child{height:25px}
+#bbox-view .scope .sample-row+.sample-row .cp:before{display:none}
+#bbox-view .scope .loop-name{position:absolute;right:calc(100% + 19px);top:3px;white-space:nowrap;font:11px/14px system-ui;color:#aac1c6}
+#bbox-view .scope .ruler:before{content:"";position:absolute;inset:-4px calc(-1 * var(--end)) 0 -18px}
+#bbox-view .scope .yzone{position:absolute;right:100%;width:var(--axis);top:-6px;bottom:-6px;cursor:ns-resize;z-index:1}
+#bbox-view .scope .yzone:hover{background:color-mix(in srgb,var(--axis-color) 10%,transparent);box-shadow:inset -2px 0 var(--axis-color)}
+#bbox-view .scope .ruler:hover:before{background:#68e5bc12;box-shadow:inset 0 2px #68e5bc}
+#bbox-view .scope .ruler:hover .x:not(.fault-label){color:#dcf5ee}
+#bbox-view .scope .navline{padding-block:3px 6px}
+#bbox-view .scope .overview{height:23px}
+#bbox-view .scope .foot{min-height:32px;height:auto;flex-wrap:wrap;row-gap:0}
+#bbox-view .scope .foot button{height:32px;min-height:32px}
+#bbox-view .scope .foot .count{font-variant-numeric:tabular-nums}
+#bbox-view .scope .floating{padding:6px 9px;background:#1c2629f0;border-radius:3px}
+#bbox-view .scope .floating>div{line-height:19px}
+#bbox-view .scope .floating[hidden]{display:none}
+#bbox-view .scope .nodata{background:repeating-linear-gradient(135deg,#6d96992e 0 1px,transparent 1px 8px)}
+#bbox-view .scope .combined .nodata{top:auto;height:5px;background:repeating-linear-gradient(135deg,#85a2a54d 0 1px,transparent 1px 4px)}
+#bbox-view .scope .config .picker select{width:100%}
+@container (max-width:770px){
+ #bbox-view .scope .keys{gap:1px 10px}
+ #bbox-view .scope .key b{font-size:11px}
+ #bbox-view .scope .rates{display:none}
+ #bbox-view .scope .bar button{padding:5px 7px}
+}
+@container (max-width:530px){
+ #bbox-view .scope .monitor{--axis:48px;--end:17px}
+ #bbox-view .scope .legend{padding:5px 6px}
+ #bbox-view .scope .group{display:none}
+ #bbox-view .scope .key{gap:3px}
+ #bbox-view .scope .keys{gap:0 9px}
+ #bbox-view .scope .bar{height:auto;gap:6px;padding:5px 7px}
+ #bbox-view .scope .foot .count{display:none}
+ #bbox-view .scope .drawer+.monitor{min-height:unset}
+}
+
+/* Integration into the offline application's record view. */
+#bbox-view {font-size:14px; color:#193c38; border-radius:7px}
+#bbox-view .bb-warning {padding:10px 14px; background:#fff4e9; color:#923d12}
+#bbox-view .bb-actions {display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px; padding:8px 12px}
+#bbox-view .bb-actions .button {margin-left:auto; min-height:30px; padding:5px 10px; font-size:13px}
+#bbox-view .bb-actions strong {color:#923d12}
+#bbox-view details {padding:10px 14px; border-top:1px solid var(--line)}
 #bbox-view summary {cursor:pointer}
-#bbox-view .bb-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:1px; margin:10px 0}
-#bbox-view .bb-grid div {display:flex; justify-content:space-between; background:#f1f6f6; padding:8px}
-#bbox-view .bb-controls {background:#f2f7f6; padding:10px; position:sticky; top:0; z-index:2; margin-top:8px}
-#bbox-view input {vertical-align:middle; accent-color:#00796d; width:min(23vw,320px)}
-#bbox-view output {font-weight:bold; font-variant-numeric:tabular-nums}
-#bbox-view h3 {margin:20px 0 4px; font-size:16px}
-#bbox-view small {display:block; color:#536a68; font-size:12px}
-#bbox-view .bb-lane {display:grid; grid-template-columns:min(32%,160px) 1fr; gap:8px; padding:10px 0; border-bottom:1px solid #deebea; align-items:center; break-inside:avoid}
-#bbox-view strong {display:block; color:var(--ink); font-size:19px; margin:3px 0; font-variant-numeric:tabular-nums}
-#bbox-view .bb-wave {position:relative; cursor:crosshair; min-width:0}
-#bbox-view .bb-wave:after {content:""; position:absolute; left:var(--cursor); top:0; bottom:16px; width:1px; background:#d44a40}
-#bbox-view svg {display:block; width:100%; height:88px; background-color:#fafcfc; background-image:linear-gradient(#e2ecec 1px,transparent 1px),linear-gradient(90deg,#e2ecec 1px,transparent 1px); background-size:10% 25%}
-#bbox-view .bb-axis {display:flex; justify-content:space-between; font:11px/16px monospace; color:#607873}
+#bbox-view .bb-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:1px;margin:10px 0}
+#bbox-view .bb-grid div {display:flex;justify-content:space-between;background:#f1f6f6;padding:8px}
+#bbox-view .scope .filename {flex:1}
+#bbox-view .scope .filename select {
+  color-scheme:dark; flex:1; min-width:0; max-width:100%; cursor:pointer; padding:4px 0;
+  background:#132e2a; color:#e1f3ed; border:0; text-overflow:ellipsis
+}
+#bbox-view .scope .drawer {overflow-y:auto; max-height:max(390px,100dvh - 225px)}
+#bbox-view .scope .config {overflow-x:auto}
+#bbox-view .scope .config table {min-width:465px}
+#bbox-view .scope .sample-dot {pointer-events:none}
+#bbox-view .scope .floating {max-height:100%}
+#bbox-view .scope .ruler {z-index:1}
+#bbox-view .scope .ruler:before {right:calc(-1 * var(--end))}
+#bbox-view .scope .plot {touch-action:pan-y}
+#bbox-view .scope .key button {cursor:pointer}
+#bbox-view .scope .plot .y {font-variant-numeric:tabular-nums}
+@container (max-width:420px) {
+  #bbox-view .scope .filename {flex-basis:100%}
+}
+
+@media (min-width: 941px) {
+  main:has(#bbox-view:not([hidden])) {padding:16px clamp(16px,2vw,32px) 24px;max-width:none}
+  main:has(#bbox-view:not([hidden])) .page-heading {font-size:28px}
+  main:has(#bbox-view:not([hidden])) .page-header {margin-bottom:12px}
+  main:has(#bbox-view:not([hidden])) .page-header p {font-size:13px;margin-top:4px}
+}
+#bbox-view .scope .drawer-head {position:sticky;top:0;z-index:1}
+#bbox-view .scope .drawer {align-self:flex-start}
+#bbox-view .scope .floating.dense {font-size:11px}
+#bbox-view .scope .floating.dense>div {line-height:16px}

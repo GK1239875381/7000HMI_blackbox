@@ -43,92 +43,80 @@ const Bbox = (() => {
     return "\uFEFF"+rows.map(row=>row.join(",")).join("\r\n");
   }
 
+  // Generated entirely in memory. Keep site records out of the standalone build.
+  function demo() {
+    const waves = names.map((_,i) => Array.from({length:400}, (_,p) => {
+      const t = BboxScope.timeAt(i,p) / 5;
+      const after = Math.max(0,t);
+      const decay = Math.exp(-after / (i < 6 ? 4 : 38));
+      const phase = 2*Math.PI*(t/20 + (i%3)/3);
+      if (i < 4) {
+        const surge = 1 + .6*Math.exp(-((t+1)**2)/5);
+        return Math.round((i<2 ? 1200 : 840)*Math.sin(phase+i*.4)*decay*surge);
+      }
+      if (i < 6) return Math.round((i===4 ? 240 : 690+45*Math.cos(t/5))*decay);
+      if (i < 12) return Math.round(3200*Math.sin(phase)*(i<9 ? 1 : decay));
+      return Math.round([5000,4970,6210,1600,1250,1480,3300,980][i-12]*decay);
+    }));
+    return {
+      name:"模拟样例 · 快慢环故障波形", warning:"", waves,
+      stamps:names.map(()=>"模拟"), config:Array(40).fill(0),
+      fault:[1,4,0,2,...Array(22).fill(0)]
+    };
+  }
+
+  const disposers = new WeakMap();
   function mount(root, records) {
-    root.innerHTML = '<div class="bb-head"><select aria-label="黑匣子记录"></select><button class="button">导出处理结果 CSV</button></div><div class="bb-body"></div>';
+    disposers.get(root)?.();
+    disposers.delete(root);
     if (!records.length) {
-      root.textContent = "请导入 bboxinfo 中的单个 CSV、文件夹或包含该目录的 ZIP。";
+      root.innerHTML = '<div class="empty">请导入 bboxinfo 中的 CSV、文件夹或包含该目录的 ZIP。</div>';
       return;
     }
-    const pick = root.querySelector("select"), body = root.querySelector(".bb-body");
-    records.forEach((r,i) => pick.add(new Option(r.name,i)));
-    root.querySelector("button").onclick = () => {
+    root.innerHTML = `
+      <div class="bb-warning" role="alert" hidden></div>
+      <div class="bb-body"></div>
+      <div class="bb-actions">
+        <strong></strong>
+        <span class="bb-faults"></span>
+        <button type="button" class="button">导出处理结果 CSV</button>
+      </div>
+      <details><summary>多级故障信息（26 项）</summary><div class="bb-grid"></div></details>
+      <details><summary>黑匣子配置数据（40 项）</summary><div class="bb-grid"></div></details>`;
+    const pick = document.createElement("select");
+    pick.setAttribute("aria-label","黑匣子记录");
+    records.forEach((record,i) => pick.add(new Option(record.name, i)));
+    const warning = root.querySelector(".bb-warning");
+    const [faultGrid, configGrid] = root.querySelectorAll(".bb-grid");
+
+    function draw() {
+      const record = records[pick.selectedIndex];
+      const {config, fault} = record;
+      pick.title = record.name;
+      warning.hidden = !record.warning;
+      warning.textContent = record.warning;
+      root.querySelector(".bb-actions strong").textContent = "多级故障 · " + fault[0] + " 条";
+      root.querySelector(".bb-faults").textContent = Array.from({length:Math.min(4,fault[0])},(_,i) =>
+        "故障 " + fault[1+i*3] + "　子码 " + fault[2+i*3] + "　等级 " + fault[3+i*3]).join("　 /　 ");
+      faultGrid.innerHTML = fields.map((k,i)=>`<div>${k}<b>${fault[i]}</b></div>`).join("");
+      configGrid.innerHTML = config.map((v,i)=>`<div>${code(i)}　通道${i%20+1}${i<20?"信号源选择":"采样间隔设定"}<b>${v}</b></div>`).join("");
+      disposers.get(root)?.();
+      disposers.set(root, BboxScope.mount(root.querySelector(".bb-body"),record,names,pick));
+    }
+
+    root.querySelector(".bb-actions button").onclick = () => {
       const record = records[pick.selectedIndex], a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv(record)],{type:"text/csv;charset=utf-8"}));
       a.download = record.name.split(/[\\/]/).pop().replace(/\.csv$/i,"")+" 处理结果.csv";
       a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),10000);
     };
-    function draw() {
-      const {config, fault, waves, stamps, warning} = records[pick.selectedIndex];
-      const faults = Array.from({length:Math.min(4,fault[0])},(_,i) =>
-        "故障 "+fault[1+i*3]+"　子码 "+fault[2+i*3]+"　等级 "+fault[3+i*3]);
-      body.innerHTML = `${warning ? `<div role="alert" class="bb-alert"><b>${warning}</b></div>` : ""}
-        <div class="bb-alert"><b>多级故障 · ${fault[0]} 条</b>${faults.map(x=>"<span>"+x+"</span>").join("")}</div>
-        <details><summary>多级故障信息（26 项）</summary><div class="bb-grid">${fields.map((k,i)=>`<div>${k}<b>${fault[i]}</b></div>`).join("")}</div></details>
-        <details><summary>黑匣子配置数据（40 项）</summary><div class="bb-grid">${config.map((v,i)=>`<div>${code(i)}　通道${i%20+1}${i<20?"信号源选择":"采样间隔设定"}<b>${v}</b></div>`).join("")}</div></details>
-        <div class="bb-controls"><select aria-label="显示波形"><option>全部通道</option><option>快环</option><option>慢环</option></select>
-        <label>采样点 <input type="range" min="1" max="400" value="1"></label><output></output>
-        <select aria-label="显示范围"><option value="400">全程 400 点</option><option value="101">局部 101 点</option><option value="41">局部 41 点</option></select>
-        <small>各通道独立纵轴 · 点击波形定位 · 按点号对照</small></div>
-        <div class="bb-plots"></div>`;
-      const plots=body.querySelector(".bb-plots"), slider=body.querySelector("input"), mode=body.querySelector("select");
-      const zoom=body.querySelector('[aria-label="显示范围"]');
-      mode.options[2].disabled = waves.length <= 6;
-      let start=0, span=399;
-      function locate() {
-        const p=Number(slider.value)-1;
-        if (p<start || p>start+span) return plot();
-        body.querySelector("output").textContent=(p+1)+" / 400";
-        plots.style.setProperty("--cursor",100*(p-start)/span+"%");
-        plots.querySelectorAll(".bb-lane").forEach(el=>{
-          el.querySelector("strong").textContent=waves[el.dataset.channel][p];
-        });
-      }
-      function plot() {
-        span=Number(zoom.value)-1;
-        start=Math.max(0,Math.min(399-span,Number(slider.value)-1-Math.floor(span/2)));
-        const ticks=[0,1,2,3,4].map(k=>"<span>"+(start+1+Math.floor(k*span/4))+"</span>").join("");
-        plots.replaceChildren();
-        waves.forEach((wave,i)=>{
-          if ((mode.selectedIndex===1 && i>=6)||(mode.selectedIndex===2 && i<6)) return;
-          if (i===0 || i===6) {
-            const header=document.createElement("h3");
-            const label = i ? "慢环数据" : "快环数据";
-            const count = i ? waves.length - 6 : Math.min(waves.length,6);
-            header.textContent = `${label} · ${count} 通道${warning ? "（按行序推定）" : ""}`;
-            plots.append(header);
-          }
-          const visible=wave.slice(start,start+span+1);
-          const lo=Math.min(...visible),hi=Math.max(...visible);
-          const y=v=>lo===hi?50:92-84*(v-lo)/(hi-lo);
-          const points=visible.map((v,j)=>j+","+y(v).toFixed(2)).join(" ");
-          const el=document.createElement("div");
-          el.className="bb-lane";
-          el.dataset.channel=i;
-          el.style.setProperty("--ink",["#00796d","#3159b3","#b54d1b"][i%3]);
-          el.innerHTML=`<div><b>${names[i]}</b><strong></strong><small>范围　${lo} ～ ${hi}</small></div>
-            <div class="bb-wave"><svg viewBox="0 0 ${span} 100" preserveAspectRatio="none" aria-label="${names[i]}">
-            ${lo<0&&hi>0?`<path d="M0 ${y(0)} H${span}" stroke="#a7baba" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`:""}
-            <polyline points="${points}" fill="none" stroke="var(--ink)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>
-            <div class="bb-axis">${ticks}</div></div>`;
-          el.title="行首时间戳 "+stamps[i];
-          el.querySelector(".bb-wave").onclick=e=>{
-            const rect=e.currentTarget.getBoundingClientRect();
-            slider.value=start+1+Math.round(span*(e.clientX-rect.left)/rect.width);
-            locate();
-          };
-          plots.append(el);
-        });
-        locate();
-      }
-      slider.oninput=locate;
-      mode.onchange=plot;
-      zoom.onchange=plot;
-      plot();
-    }
-    pick.onchange=draw;
+    pick.onchange = event => {
+      event.stopPropagation();
+      draw();
+    };
     draw();
   }
-  return {parse,mount,csv};
+  return {parse,mount,csv,demo};
 })();
 if (typeof module !== "undefined") module.exports=Bbox;

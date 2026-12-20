@@ -1058,7 +1058,7 @@ function setupHmiParameters(card) {
         button.type = "button";
         button.className = "factory-source";
         button.textContent = photo.filename;
-        button.addEventListener("click", () => openPhotoPreview(title + " · " + photo.filename, photo.image.src, title + "照片"));
+        button.addEventListener("click", () => openPhotoPreview(title, photo.image));
         source.append(button);
       }
       if (!code) {

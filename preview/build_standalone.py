@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 
-APP_VERSION = "v0.4.0-beta.3"
+APP_VERSION = "v0.4.0-beta.4"
 
 
 def render():
