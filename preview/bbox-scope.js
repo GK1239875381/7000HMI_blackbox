@@ -64,10 +64,23 @@ const BboxScope = (() => {
     return [left,left+next];
   }
 
-  function amplitudeWindow({low,high}, base, ratio, factor) {
+  function amplitudeWindow({low,high}, base, ratio, factor, rows=1) {
     const span = high-low, anchor = high-span*ratio;
-    const next = clamp(span*factor,1,8*(base.high-base.low));
+    const next = clamp(span*factor,rows,8*(base.high-base.low));
     return {high:anchor+ratio*next,low:anchor-(1-ratio)*next};
+  }
+
+  // Expand each group's local limits to the full height of the shared plot.
+  // Zoom and pan then use the same canvas coordinates as curves and axis ticks.
+  function canvasScales(groups,tiled) {
+    const scales=new Map();
+    const count=tiled?groups.size:1;
+    for (const g of [...groups.keys()].sort((a,b)=>a-b)) {
+      const {low,high}=groups.get(g);
+      const row=tiled?scales.size:0, span=high-low;
+      scales.set(g,{low:low-(count-row-1)*span, high:high+row*span});
+    }
+    return scales;
   }
 
   const paths={
@@ -88,11 +101,11 @@ const BboxScope = (() => {
     const app = document.createElement("div");
     app.className = "scope";
     root.replaceChildren(app);
-    let drag = null, view = [], current, hover = false, mouseY = 0;
+    let drag = null, view = null, current, hover = false, mouseY = 0;
     const get = (i,p) => displayValue(record.waves[i][p], st.bits[i]);
     const fit=limits=>{[st.lo,st.hi]=limits;st.p=clamp(st.p,st.lo,st.hi);st.ranges={};st.lock=false;hover=false};
     const readout=i=>{const p=sampleAt(i,st.p);return p===null?"—":get(i,p)};
-    const lineWidth=1.2;
+    const lineWidth=1.5;
     const q=s=>app.querySelector(s),qa=s=>Array.from(app.querySelectorAll(s));
     const mode=i=>st.bits[i]===-1?"采样值":st.bits[i]===-2?"原始数据":"Bit";
     const badge=i=>st.bits[i]===-1?"":'<em>'+(st.bits[i]===-2?"原始数据":"Bit "+st.bits[i])+'</em>';
@@ -112,34 +125,38 @@ const BboxScope = (() => {
           return '<tr'+color(i)+'><td><span class="swatch"></span><span class="signal-name">'+names[i]+'</span></td><td>'+select("group",options(range(20).map(x=>x+1),st.group[i]),"组号","num")+'</td><td>'+check(st.dots[i],'data-dots="'+i+'"',names[i]+"曲线点")+'</td><td><input type="color" value="'+st.colors[i]+'" data-color="'+i+'" aria-label="'+names[i]+'颜色"></td><td>'+select("mode",options(["采样值","原始数据","Bit"],mode(i)),"显示类型")+'</td><td>'+(st.bits[i]<0?'<span class="dash">—</span>':select("bit",options(range(16),st.bits[i]),"位号","num"))+'</td></tr>';
       }).join("")+'</tbody></table>'+(st.sel.length?"":'<div class="empty" style="color:#536c67">请先选择通道</div>')+'</div>';
     }
-    const defaults = new Map();
+    let defaults;
     function render(){
       const drawerScroll = q(".drawer")?.scrollTop || 0;
       drag = null;
-      defaults.clear();
       if(!st.sel.includes(st.focus))st.focus=st.sel[0]??-1;
-      const groups=[...new Set(st.sel.map(i=>st.group[i]))].sort((a,b)=>a-b);
-      for (const g of groups) defaults.set(g,scaleFor(st.sel.filter(i=>st.group[i]===g)));
-      const lanes=st.tiled?groups.map(g=>[g,st.sel.filter(i=>st.group[i]===g)]):st.sel.length?[[0,st.sel]]:[];
+      const groups=new Map();
+      for(const i of st.sel){
+        const g=st.group[i];
+        if(!groups.has(g))groups.set(g,[]);
+        groups.get(g).push(i);
+      }
+      const limits=new Map();
+      for(const [g,ids] of groups)limits.set(g,scaleFor(ids));
+      defaults=canvasScales(limits,st.tiled);
       const conf=st.panel==="config",side=st.panel==="side";
       const legend=i=>'<div class="key"'+color(i)+'>'+check(true,'data-channel="'+i+'"',"显示"+names[i])+btn("key"+i,names[i]+badge(i)+'<b data-val="'+i+'"></b>',names[i]+'，第'+st.group[i]+'组，切换纵轴','aria-pressed="'+(st.focus===i)+'"')+'</div>';
       app.innerHTML='<div class="bar"><div class="logo">'+icon("wave")+'<span>7000 HMI 示波器</span></div><div class="filename">'+icon("file")+'</div>'+btn("fit",icon("fit")+"自适应","自适应",'aria-pressed="'+!st.tiled+'"')+btn("tile",icon("tile")+"平铺","平铺",'aria-pressed="'+st.tiled+'"')+'</div>'+
         '<div class="desk">'+(side?drawer():'<div class="channel-rail">'+btn("side",icon("list")+'<span>通道选择</span>'+icon("right"),"通道选择")+'</div>')+
-        '<div class="monitor"><div class="bank">'+(lanes.map(([g,ids])=>'<div class="lane"><div class="legend"><span class="group">'+(g?'组 '+g:'')+'</span><div class="keys">'+ids.map(legend).join("")+'</div></div><div class="plot" data-g="'+g+'"></div></div>').join("")||'<div class="empty">请在「通道选择」中勾选波形</div>')+
+        '<div class="monitor"><div class="bank">'+(st.sel.length?
+          '<div class="legend"><div class="keys">'+st.sel.map(legend).join("")+'</div></div>'+
+          '<div class="plot"><div class="yzone"></div><div class="ink"></div></div>':
+          '<div class="empty">请在「通道选择」中勾选波形</div>')+
         '</div><div class="ruler"></div><div class="navline"><span>点号</span><div class="overview"></div></div><div class="floating" hidden></div></div></div>'+
-        '<div class="foot">'+btn("config",icon("tune")+"通道配置"+icon(conf?"down":"up"),"通道配置")+'<span class="count">'+st.sel.length+' 通道　'+groups.length+' 组</span><span class="rates">快环 0.2 ms/点　 慢环 2 ms/点</span><span class="point">相对时间　<strong></strong> ms</span></div>'+(conf?config():"");
+        '<div class="foot">'+btn("config",icon("tune")+"通道配置"+icon(conf?"down":"up"),"通道配置")+'<span class="count">'+st.sel.length+' 通道　'+groups.size+' 组</span><span class="rates">快环 0.2 ms/点　 慢环 2 ms/点</span><span class="point">相对时间　<strong></strong> ms</span></div>'+(conf?config():"");
       q(".filename").append(pick);
       if (side) q(".drawer").scrollTop = drawerScroll;
       q(".floating").classList.toggle("dense",st.sel.length>16);
       renderOverview();
       qa(".key button").forEach(b=>{const i=+b.dataset.op.slice(3);b.title=names[i]+" · "+(i<6?"快环":"慢环")+" · 组 "+st.group[i]+" · 行首时间戳 "+record.stamps[i]});
       qa("[data-partial]").forEach(x=>x.indeterminate=true);
-      const boxes=qa(".plot");
-      view=lanes.map(([g,ids],j)=>{
-        const box=boxes[j];
-        box.innerHTML='<div class="yzone"></div><div class="ink"></div>';
-        return {g,ids,box,zone:box.firstElementChild,ink:box.lastElementChild};
-      });
+      const box=q(".plot");
+      view=box?{box,zone:q(".yzone"),ink:q(".ink")}:null;
       q(".ruler").setAttribute("aria-label","采样点号，滚轮缩放横轴，双击恢复全程");
       current=q(".monitor");obs.disconnect();obs.observe(current);
       plot();
@@ -148,7 +165,7 @@ const BboxScope = (() => {
     function faultPins(l,W,H){
       if(st.lo>0||st.hi<0)return "";
       const x=W*percent(0)/100;
-      const marks=l.ids.map(i=>({i,y:H*l.yf(i,get(i,300))/100}))
+      const marks=st.sel.map(i=>({i,y:H*l.yf(i,get(i,300))/100}))
         .filter(m=>m.y>=0&&m.y<=H).sort((a,b)=>a.y-b.y);
       const clusters=[];
       for(const m of marks){
@@ -198,47 +215,47 @@ const BboxScope = (() => {
       const grid=rows.reduce((a,b)=>b.ticks.length>a.length?b.ticks:a,[]);
       const ticks=grid.map(tick=>tick.t);
       const fault=st.lo<=0&&st.hi>=0;
-      const scales = new Map(defaults);
-      for (const g of defaults.keys()) if(st.ranges[g]) scales.set(g,st.ranges[g]);
-      view.forEach(l=>{
-        const {box,ids,g}=l,H=box.clientHeight,W=box.clientWidth;
-        const axis=ids.includes(st.focus)?st.focus:ids[0];
-        const {high,low}=scales.get(st.group[axis]);
-        l.group=st.group[axis];l.scales=scales;l.base=defaults.get(l.group);
-        l.zone.setAttribute("aria-label","第"+l.group+"组，滚轮缩放纵轴，双击恢复量程");
-        l.yf=(i,v)=>{const s=scales.get(st.group[i]);return (s.high-v)/(s.high-s.low)*100};
-        box.style.setProperty("--axis-color",st.colors[axis]);
-        box.setAttribute("aria-label",names[axis]+" 纵轴 "+(+low.toFixed(3))+" 至 "+(+high.toFixed(3)));
-        let lines=ticks.map(p=>'<i class="tick" style="left:'+percent(p)+'%"></i>').join("");
-        const count=H>=310?8:H>=145?4:2;
-        const labels=st.ranges[l.group]?scaledTicks(low,high,count):new Set(range(count+1).map(k=>Math.round(high-(high-low)*k/count)));
-        labels.forEach(v=>{
-          const y=l.yf(axis,v);
-          lines+='<i class="ytick '+(v===0?"zero":"")+'" style="top:'+y+'%"></i>';
-          lines+='<span class="y" style="top:'+y+'%">'+v+'</span>';
-        });
-        const mixed=ids.some(i=>i>=6)&&ids.some(i=>i<6);
-        box.classList.toggle("combined",mixed);
-        if(ids.every(i=>i<6)||(mixed&&axis<6)){
-          const a=clamp(percent(-300),0,100),b=clamp(percent(99),0,100);
-          for(const [x,w] of [[0,a],[b,100-b]])if(w>0)lines+='<div class="nodata" style="left:'+x+'%;width:'+w+'%"></div>';
-        }
-        l.points=new Map();
-        const draw=ids.slice().sort((a,b)=>Number(a===st.focus)-Number(b===st.focus)).map(i=>{
-          const coords=pts.filter(p=>timeAt(i,p)>=st.lo&&timeAt(i,p)<=st.hi).map(p=>[percent(timeAt(i,p))*W/100,l.yf(i,get(i,p))*H/100]);
-          l.points.set(i,coords);
-          if(!coords.length)return "";
-          if(coords.length===1)return '<circle cx="'+coords[0][0]+'" cy="'+coords[0][1]+'" r="2" fill="'+st.colors[i]+'"/>';
-          const d=coords.map(([x,y])=>x.toFixed(2)+","+y.toFixed(2)).join(" ");
-          return '<g opacity="'+(ids.includes(st.focus)&&i!==st.focus ? .8 : 1)+'"><polyline fill="none" stroke="'+st.colors[i]+'" stroke-width="'+(lineWidth+(i===st.focus ? .45 : 0))+'" stroke-linejoin="round" points="'+d+'"/>'+(st.dots[i]?coords.map(a=>'<circle cx="'+a[0]+'" cy="'+a[1]+'" r="2" fill="'+st.colors[i]+'"/>').join(""):"")+'</g>';
-        }).join("");
-        l.ink.innerHTML=lines+'<svg class="trace" style="overflow:hidden" role="img" aria-label="'+(g?'第'+g+'组，':'')+ids.map(i=>names[i]).join("、")+'">'+draw+'</svg><div class="cursor"></div>'+(fault?faultPins(l,W,H):"");
-      });
+      if(view)drawPlot(view,ticks,fault);
       const [start,end]=extent(st.sel);
       const selection=q(".viewspan");
       selection.style.left=100*(st.lo-start)/(end-start)+"%";
       selection.style.right=100*(end-st.hi)/(end-start)+"%";
       cursor();
+    }
+    function drawPlot(l,ticks,fault){
+      const {box}=l,H=box.clientHeight,W=box.clientWidth;
+      const ids=st.sel,axis=st.focus;
+      const scales = new Map(defaults);
+      for (const g of defaults.keys()) if(st.ranges[g]) scales.set(g,st.ranges[g]);
+      const {high,low}=scales.get(st.group[axis]);
+      l.group=st.group[axis];l.scales=scales;l.base=defaults.get(l.group);
+      l.zone.setAttribute("aria-label","第"+l.group+"组，滚轮缩放纵轴，双击恢复量程");
+      l.yf=(i,v)=>{const s=scales.get(st.group[i]);return (s.high-v)/(s.high-s.low)*100};
+      box.style.setProperty("--axis-color",st.colors[axis]);
+      box.setAttribute("aria-label",names[axis]+" 纵轴 "+(+low.toFixed(3))+" 至 "+(+high.toFixed(3)));
+      let lines=ticks.map(p=>'<i class="tick" style="left:'+percent(p)+'%"></i>').join("");
+      const labels=scaledTicks(low,high,H>=420?12:8);
+      labels.forEach(v=>{
+        const y=l.yf(axis,v);
+        lines+='<i class="ytick '+(v===0?"zero":"")+'" style="top:'+y+'%"></i>';
+        lines+='<span class="y" style="top:'+y+'%">'+v+'</span>';
+      });
+      const mixed=ids.some(i=>i>=6)&&ids.some(i=>i<6);
+      box.classList.toggle("combined",mixed);
+      if(ids.every(i=>i<6)||(mixed&&axis<6)){
+        const a=clamp(percent(-300),0,100),b=clamp(percent(99),0,100);
+        for(const [x,w] of [[0,a],[b,100-b]])if(w>0)lines+='<div class="nodata" style="left:'+x+'%;width:'+w+'%"></div>';
+      }
+      l.points=new Map();
+      const draw=ids.slice().sort((a,b)=>Number(a===st.focus)-Number(b===st.focus)).map(i=>{
+        const coords=pts.filter(p=>timeAt(i,p)>=st.lo&&timeAt(i,p)<=st.hi).map(p=>[percent(timeAt(i,p))*W/100,l.yf(i,get(i,p))*H/100]);
+        l.points.set(i,coords);
+        if(!coords.length)return "";
+        if(coords.length===1)return '<circle cx="'+coords[0][0]+'" cy="'+coords[0][1]+'" r="2" fill="'+st.colors[i]+'"/>';
+        const d=coords.map(([x,y])=>x.toFixed(2)+","+y.toFixed(2)).join(" ");
+        return '<g opacity="'+(i!==st.focus ? .8 : 1)+'"><polyline fill="none" stroke="'+st.colors[i]+'" stroke-width="'+(lineWidth+(i===st.focus ? .45 : 0))+'" stroke-linejoin="round" points="'+d+'"/>'+(st.dots[i]?coords.map(a=>'<circle cx="'+a[0]+'" cy="'+a[1]+'" r="2" fill="'+st.colors[i]+'"/>').join(""):"")+'</g>';
+      }).join("");
+      l.ink.innerHTML=lines+'<svg class="trace" style="overflow:hidden" role="img" aria-label="'+ids.map(i=>names[i]).join("、")+'">'+draw+'</svg><div class="cursor"></div>'+(fault?faultPins(l,W,H):"");
     }
 
     // Reuse the full-record overview while dragging and zooming.
@@ -263,12 +280,12 @@ const BboxScope = (() => {
           x.style.visibility=Math.abs(parseFloat(x.style.left)-left)*ruler.clientWidth/100<29?"hidden":"visible";
         });
       });
-      view.forEach(l=>{
-        const line=l.box.querySelector(".cursor");if(!line)return;
+      const line=view?.box.querySelector(".cursor");
+      if(line){
         line.style.left=left+"%";
-        line.innerHTML=st.p===0?"":l.ids.map(i=>{const value=readout(i);if(value==="—")return "";const y=l.yf(i,value);return y<0||y>100?"":'<i class="sample-dot" style="top:'+y+'%;--color:'+st.colors[i]+'"></i>'}).join("");
-      });
-      const float=q(".floating");float.hidden=(!hover&&!st.lock)||!view.length||current.clientWidth<345;
+        line.innerHTML=st.p===0?"":st.sel.map(i=>{const value=readout(i);if(value==="—")return "";const y=view.yf(i,value);return y<0||y>100?"":'<i class="sample-dot" style="top:'+y+'%;--color:'+st.colors[i]+'"></i>'}).join("");
+      }
+      const float=q(".floating");float.hidden=(!hover&&!st.lock)||!view||current.clientWidth<345;
       if(!float.hidden){
           float.innerHTML='<b>相对时间　'+fmt(st.p)+' ms'+(st.lock?"　已锁定":"")+'</b>'+st.sel.map(i=>'<div'+color(i)+'><span class="swatch"></span><span>'+names[i]+'</span><strong>'+readout(i)+'</strong></div>').join("");
           const x=ruler.offsetLeft+cursorX;
@@ -302,7 +319,7 @@ const BboxScope = (() => {
       if(k.startsWith("fold")){const n=+k.slice(4);st.fold[n]=!st.fold[n]}
       if(k.startsWith("key")){st.focus=+k.slice(3);st.lock=false}
       if(k==="fit"){st.tiled=false;fit(extent(st.sel))}
-      if(k==="tile"){st.tiled=true;st.lock=false}
+      if(k==="tile"){st.tiled=true;st.ranges={};st.lock=false}
       hover=false;render();
     });
     app.addEventListener("change",e=>{
@@ -323,19 +340,18 @@ const BboxScope = (() => {
     const frac=(e,box)=>clamp((e.clientX-box.getBoundingClientRect().left)/box.clientWidth,0,1);
     const locate=(e,box)=>{
       const t=st.lo+frac(e,box)*(st.hi-st.lo);
-      const lane=view.find(l=>l.box===box);
-      const unit=lane?.ids.some(i=>i<6)&&t>=-300&&t<=99?1:10;
+      const unit=st.sel.some(i=>i<6)&&t>=-300&&t<=99?1:10;
       return clamp(Math.round(t/unit)*unit,st.lo,st.hi);
     };
     let lastTap=null;
     app.addEventListener("pointerdown",e=>{
       if(e.target.closest(".yzone,.ruler"))return;
       const box=e.target.closest(".plot,.overview");if(!box)return;
-      const g=box.dataset.g;
-      const lane=view.find(l=>l.box===box);
-      const hit=lane?nearest(e,lane):-1;
-      const group=hit>=0?st.group[hit]:+g||st.group[st.focus];
-      drag={box,g,hit,group,start:frac(e,box),x:e.clientX,y:e.clientY,lo:st.lo,hi:st.hi,type:e.target.dataset.drag||(g?"plot":"move"),range:lane?.scales.get(group),moved:false};
+      const onPlot=view?.box===box;
+      const hit=onPlot?nearest(e,view):-1;
+      const group=st.group[hit>=0?hit:st.focus];
+      drag={box,hit,group,start:frac(e,box),x:e.clientX,y:e.clientY,lo:st.lo,hi:st.hi,
+        type:e.target.dataset.drag||(onPlot?"plot":"move"),range:view?.scales.get(group),moved:false};
       mouseY=e.clientY-current.getBoundingClientRect().top;
       box.setPointerCapture(e.pointerId);
     });
@@ -347,11 +363,11 @@ const BboxScope = (() => {
         const [start,end]=extent(st.sel),span=end-start;
         if(d.type==="lo")st.lo=clamp(Math.round(d.lo+delta*span),start,st.hi-30);
         else if(d.type==="hi")st.hi=clamp(Math.round(d.hi+delta*span),st.lo+30,end);
-        else if(d.g&&Math.abs(dy)>Math.abs(e.clientX-d.x)){
+        else if(d.type==="plot"&&Math.abs(dy)>Math.abs(e.clientX-d.x)){
           const {low,high}=d.range,shift=clamp(dy/d.box.clientHeight,-.8,.8)*(high-low);
           st.ranges[d.group]={low:low+shift,high:high+shift};
         }
-        else {const len=d.hi-d.lo;st.lo=clamp(Math.round(d.lo+delta*(d.g?-len:span)),start,end-len);st.hi=st.lo+len}
+        else {const len=d.hi-d.lo;st.lo=clamp(Math.round(d.lo+delta*(d.type==="plot"?-len:span)),start,end-len);st.hi=st.lo+len}
         st.p=clamp(st.p,st.lo,st.hi);plot();return;
       }
       if(st.lock)return;
@@ -362,10 +378,10 @@ const BboxScope = (() => {
     app.addEventListener("pointercancel",()=>{drag=null});
     app.addEventListener("pointerup",e=>{
       if(!drag)return;
-      if(!drag.moved&&drag.g){
-        const again=lastTap&&lastTap.g===drag.g&&e.timeStamp-lastTap.t<450&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<6;
-        lastTap={g:drag.g,t:e.timeStamp,x:e.clientX,y:e.clientY};
-        if(again&&view.some(l=>String(l.g)===drag.g&&l.ids.some(i=>i<6))){
+      if(!drag.moved&&drag.type==="plot"){
+        const again=lastTap&&lastTap.box===drag.box&&e.timeStamp-lastTap.t<450&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<6;
+        lastTap={box:drag.box,t:e.timeStamp,x:e.clientX,y:e.clientY};
+        if(again&&st.sel.some(i=>i<6)){
           lastTap=null;drag=null;fit(overlap(st.sel));st.p=0;plot();return;
         }
         st.p=locate(e,drag.box);hover=false;
@@ -376,12 +392,12 @@ const BboxScope = (() => {
           plot();
         }else st.lock=!st.lock;
         if(st.panel==="side"&&!st.pin){st.panel="";render()}else cursor();
-      }else if(!drag.moved&&!drag.g){const [start,end]=extent(st.sel),span=st.hi-st.lo;st.lo=clamp(start+Math.round(drag.start*(end-start)-span/2),start,end-span);st.hi=st.lo+span;st.p=clamp(st.p,st.lo,st.hi);plot()}
+      }else if(!drag.moved){const [start,end]=extent(st.sel),span=st.hi-st.lo;st.lo=clamp(start+Math.round(drag.start*(end-start)-span/2),start,end-span);st.hi=st.lo+span;st.p=clamp(st.p,st.lo,st.hi);plot()}
       drag=null;
     });
     function zoomY(l,ratio,factor){
       const {low,high}=l.scales.get(l.group);
-      const bounds=amplitudeWindow({low,high},l.base,ratio,factor);
+      const bounds=amplitudeWindow({low,high},l.base,ratio,factor,st.tiled?defaults.size:1);
       if(Math.abs(bounds.high-high)+Math.abs(bounds.low-low)<1e-8)return false;
       if(Math.abs(bounds.high-l.base.high)<1e-7&&Math.abs(bounds.low-l.base.low)<1e-7)delete st.ranges[l.group];
       else st.ranges[l.group]=bounds;
@@ -396,10 +412,10 @@ const BboxScope = (() => {
       return true;
     }
     app.addEventListener("wheel",e=>{
-      if(!view.length||e.ctrlKey||e.metaKey||drag||!e.deltaY)return;
+      if(!view||e.ctrlKey||e.metaKey||drag||!e.deltaY)return;
       const box=e.target.closest(".yzone,.ruler,.plot");
       if(!box)return;
-      const l=view.find(l=>l.zone===box);
+      const l=view.zone===box?view:null;
       const delta=e.deltaY*(e.deltaMode===1?32:e.deltaMode===2?100:1);
       const factor=Math.pow(1.25,clamp(delta/100,-1,1));
       if(l||box.matches(".ruler"))e.preventDefault();
@@ -415,8 +431,7 @@ const BboxScope = (() => {
     },{passive:false});
     app.addEventListener("dblclick",e=>{
       const zone=e.target.closest(".yzone,.ruler");if(!zone)return;
-      const l=view.find(l=>l.zone===zone);
-      if(l)delete st.ranges[l.group];
+      if(view?.zone===zone)delete st.ranges[view.group];
       else [st.lo,st.hi]=extent(st.sel);
       hover=false;plot();
     });
@@ -424,6 +439,6 @@ const BboxScope = (() => {
     return () => obs.disconnect();
   }
 
-  return {mount, initial, timeAt, sampleAt, pointNumber, pointRulers, extent, overlap, timeWindow, amplitudeWindow, displayValue};
+  return {mount, initial, timeAt, sampleAt, pointNumber, pointRulers, extent, overlap, timeWindow, amplitudeWindow, canvasScales, displayValue};
 })();
 if (typeof module !== "undefined") module.exports = BboxScope;

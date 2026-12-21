@@ -24,7 +24,7 @@
 
 ## 黑匣子波形（浏览器版）
 
-先读[黑匣子数据处理交接说明](preview/BBOX_HANDOFF.md)，核对四部分字段映射和复验基准。显示界面待后续设计。
+先读[黑匣子数据处理交接说明](preview/BBOX_HANDOFF.md)，核对四部分字段映射和复验基准。[示波器](preview/bbox-scope.js) 支持自适应叠加和单画布分组平铺，交互与刻度测试见 [bbox-scope.test.cjs](preview/tests/bbox-scope.test.cjs)。
 
 [解析与波形](preview/bbox.js) 通过模板的 readFieldMembers 接收独立 CSV 或 bboxinfo 目录中的记录。每份记录单独显示，不将行首时间戳作为故障时刻。界面样式在 preview/bbox.css。回归测试见 preview/tests/bbox.test.cjs。现场结果单独存放，不嵌入分发版。
 

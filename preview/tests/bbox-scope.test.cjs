@@ -68,6 +68,38 @@ test("amplitude zoom preserves the pointer value without moving another group", 
   }
 });
 
+test("one canvas packs only visible groups in numeric order and preserves overlay limits", () => {
+  const limits=new Map([[12,{low:0,high:2}],[2,{low:-80,high:40}],[7,{low:100,high:110}]]);
+  assert.deepEqual(scope.canvasScales(limits,false),limits);
+  const scales=scope.canvasScales(limits,true);
+  assert.deepEqual([...scales.keys()],[2,7,12]);
+  const y=({low,high},value)=>(high-value)/(high-low);
+  for(const [row,g] of [2,7,12].entries()){
+    const s=scales.get(g);
+    assert.equal(y(s,limits.get(g).high),row/3);
+    assert.equal(y(s,limits.get(g).low),(row+1)/3);
+  }
+  for(const groups of [new Map(),new Map([[7,limits.get(7)]])]){
+    assert.deepEqual(scope.canvasScales(groups,true),groups);
+  }
+});
+
+test("tiled vertical zoom anchors to the full canvas even outside the selected group", () => {
+  const limits=new Map([[2,{low:-2,high:2}],[4,{low:0,high:10}],[8,{low:10,high:20}]]);
+  const scales=scope.canvasScales(limits,true);
+  const base=scales.get(4);
+  assert.deepEqual(base,{low:-10,high:20});
+  for(const r of [0,.25,.5,.8,1]){
+    const next=scope.amplitudeWindow(base,base,r,.8);
+    const at=s=>s.high-r*(s.high-s.low);
+    assert.ok(Math.abs(at(next)-at(base))<1e-9);
+    assert.equal(next.high-next.low,24);
+  }
+  assert.deepEqual(scales.get(8),{low:10,high:40});
+  const min=scope.amplitudeWindow(base,base,.5,.001,scales.size);
+  assert.equal(min.high-min.low,3); // one unit per group
+});
+
 test("offline demo has all fields and never modifies a parsed record", () => {
   const ctx=vm.createContext({BboxScope:scope});
   const box=vm.runInContext(readFileSync(__dirname+"/../bbox.js","utf8")+"\nBbox",ctx);
