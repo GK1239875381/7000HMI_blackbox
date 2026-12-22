@@ -254,3 +254,122 @@
 #bbox-view .scope .drawer {align-self:flex-start}
 #bbox-view .scope .floating.dense {font-size:11px}
 #bbox-view .scope .floating.dense>div {line-height:16px}
+
+/* Keep the plot and legend geometry unchanged while measuring. */
+#bbox-view .scope .bar [data-op=measure]{margin-left:5px;position:relative}
+#bbox-view .scope .bar [data-op=measure]:before{position:absolute;content:"";left:-9px;height:20px;width:1px;background:#44615b}
+#bbox-view .scope.measuring{--a:#34e2f5;--b:#60ef82}
+#bbox-view .scope.measuring :is(.cursor,.cp,.key b){visibility:hidden}
+#bbox-view .scope.measuring .key [aria-pressed=true]{text-decoration:underline;text-underline-offset:3px}
+#bbox-view .scope :is(.measure-line,.measure-tag)[data-index="0"]{--tint:var(--a)}
+#bbox-view .scope :is(.measure-line,.measure-tag)[data-index="1"]{--tint:var(--b)}
+#bbox-view .scope .measure-line{position:absolute;z-index:2;touch-action:none;user-select:none;outline-offset:0}
+#bbox-view .scope .measure-line.time{top:0;bottom:-10px;width:14px;transform:translateX(-50%);cursor:ew-resize}
+#bbox-view .scope .measure-line.level{left:0;right:0;height:14px;transform:translateY(-50%);cursor:ns-resize}
+#bbox-view .scope .measure-line:before{content:"";position:absolute;background:var(--tint)}
+#bbox-view .scope .measure-line.time:before{top:0;bottom:0;width:2px}
+#bbox-view .scope .measure-line.level:before{left:0;right:0;height:2px}
+#bbox-view .scope .measure-line.outside:before{display:none}
+#bbox-view .scope .measure-line span,#bbox-view .scope .measure-tag{
+  position:absolute;background:var(--tint);color:#021b1a;font:700 12px/18px var(--mono);
+  text-align:center;border-radius:3px;min-width:20px;padding:0 3px;white-space:nowrap
+}
+#bbox-view .scope .measure-line.time span{top:0;left:50%;transform:translateX(-50%)}
+#bbox-view .scope .measure-line.level span{left:-22px;top:50%;transform:translateY(-50%)}
+#bbox-view .scope .measure-line.level[data-index="1"] span{left:auto;right:-19px}
+#bbox-view .scope .measure-line.time span:after{content:"";position:absolute;left:calc(50% - 4px);bottom:-4px;border-top:5px solid var(--tint);border-inline:4px solid transparent}
+#bbox-view .scope .measure-line.split.time[data-index="1"]{top:25px}
+#bbox-view .scope .measure-line.split.time[data-index="1"]:before{top:-25px;pointer-events:none}
+#bbox-view .scope .measure-line:hover span,#bbox-view .scope .measure-line:focus-visible span{box-shadow:0 0 0 2px white}
+#bbox-view .scope .measure-tag{top:0;transform:translateX(-50%);min-width:29px;font-size:11px}
+#bbox-view .scope .measure-panel{
+  position:absolute;z-index:3;inset:auto 0 12px;margin-inline:auto;
+  width:min(1140px,max(80%,900px),calc(100% - 110px));
+  display:flex;flex-direction:column;max-height:calc(100% - 48px);
+  box-shadow:0 7px 24px #0006,0 0 0 1px #bdd2cc;border-radius:7px;background:white;color:#1a3430;container-type:inline-size
+}
+#bbox-view .scope .measure-panel.positioned{inset:auto;margin:0}
+#bbox-view .scope .measure-panel.sized{max-height:none}
+#bbox-view .scope .measure-body{display:flex;flex-direction:column;border-radius:inherit;overflow:hidden;flex:1 1 auto;min-height:0}
+#bbox-view .scope .measure-panel.sized .measure-grid{flex:1 1 auto;max-height:none}
+/* The handles straddle the frame so scrollbars are usable inside the panel. */
+#bbox-view .scope .measure-edge{position:absolute;z-index:4;touch-action:none;user-select:none}
+#bbox-view .scope .measure-edge[data-edge="n"]{inset:-5px 9px auto;height:9px;cursor:ns-resize}
+#bbox-view .scope .measure-edge[data-edge="s"]{inset:auto 9px -5px;height:9px;cursor:ns-resize}
+#bbox-view .scope .measure-edge[data-edge="w"]{inset:9px auto 9px -5px;width:9px;cursor:ew-resize}
+#bbox-view .scope .measure-edge[data-edge="e"]{inset:9px -5px 9px auto;width:9px;cursor:ew-resize}
+#bbox-view .scope .measure-edge:is([data-edge="nw"],[data-edge="ne"],[data-edge="sw"],[data-edge="se"]){width:14px;height:14px}
+#bbox-view .scope .measure-edge[data-edge="nw"]{top:-5px;left:-5px;cursor:nwse-resize}
+#bbox-view .scope .measure-edge[data-edge="ne"]{top:-5px;right:-5px;cursor:nesw-resize}
+#bbox-view .scope .measure-edge[data-edge="sw"]{bottom:-5px;left:-5px;cursor:nesw-resize}
+#bbox-view .scope .measure-edge[data-edge="se"]{bottom:-5px;right:-5px;cursor:nwse-resize}
+#bbox-view .scope .measure-edge[data-edge="se"]:after{
+  content:"";position:absolute;right:6px;bottom:6px;width:9px;height:9px;
+  background:linear-gradient(135deg,transparent 43%,#789e94 44% 53%,transparent 54% 68%,#789e94 69% 78%,transparent 79%)
+}
+#bbox-view .scope .measure-panel :is(.measure-head,.measure-options){flex:none}
+#bbox-view .scope :is(.measure-head,.measure-options,.measure-options label,.measure-summary,.measure-summary span){display:flex;align-items:center}
+#bbox-view .scope .measure-head{min-height:36px;gap:8px;padding:0 11px 0 14px;font-size:14px;font-weight:650;border-bottom:1px solid #dde7e4;cursor:move;user-select:none;touch-action:none}
+#bbox-view .scope .measure-head>.ic{color:#00715e}
+#bbox-view .scope .measure-close{height:26px;width:26px;color:#48645c;border-radius:4px}
+#bbox-view .scope .measure-reset{margin-left:auto;font-size:12px;color:#006854;font-weight:500;padding:4px 8px;border-radius:4px}
+#bbox-view .scope .measure-head button:hover{background:#e2f3ed}
+#bbox-view .scope .measure-options{min-height:36px;flex-wrap:wrap;padding:6px 14px;gap:6px 20px;font-size:13px;background:#f4f8f7}
+#bbox-view .scope .measure-options label{gap:6px;white-space:nowrap;cursor:pointer}
+#bbox-view .scope .measure-options label:last-child{margin-left:auto}
+#bbox-view .scope .measure-options input{accent-color:#00715e;height:14px;width:14px}
+#bbox-view .scope .measure-summary{border-left:1px solid #d6e1df;padding-left:18px;gap:5px 20px;font:550 13px var(--mono);flex-wrap:wrap}
+#bbox-view .scope .measure-summary span{gap:6px;white-space:nowrap}
+#bbox-view .scope .measure-summary b{font:700 12px/19px var(--mono);text-align:center;color:#033b3b;border-radius:3px;background:var(--a);min-width:19px}
+#bbox-view .scope .measure-summary .measure-B b{background:var(--b)}
+#bbox-view .scope .measure-summary .axis-name{font:550 12px system-ui;color:#006451}
+#bbox-view .scope .measure-grid tr[aria-current=true] td{background:#e9f7f2;color:#005d4b;font-weight:600}
+#bbox-view .scope .measure-summary strong{color:#006451}
+#bbox-view .scope .measure-grid{overflow:auto;max-height:clamp(149px,25vh,205px);overscroll-behavior:contain}
+#bbox-view .scope .measure-grid table{border-spacing:0;border-collapse:separate;width:100%;table-layout:auto}
+#bbox-view .scope .measure-grid :is(th,td){
+  white-space:nowrap;text-align:right;padding:0 clamp(7px,1cqw,15px);border-top:1px solid #e2ebe9;border-right:1px solid #e5edeb;height:24px
+}
+#bbox-view .scope .measure-grid th{background:#ecf3f1;color:#405e56;font-weight:550;height:28px;position:sticky;top:0;z-index:1}
+#bbox-view .scope .measure-grid td{font:12.5px var(--mono);color:#183632;background:white}
+#bbox-view .scope .measure-grid :is(th,td):first-child{min-width:135px;text-align:left;font:500 13px system-ui;position:sticky;left:0}
+#bbox-view .scope .measure-grid th:first-child{z-index:2}
+#bbox-view .scope .measure-grid :is(th,td):last-child{border-right:none}
+#bbox-view .scope .measure-grid .measure-clock td{color:#006b56;background:#f5faf8;font-weight:600;height:26px}
+#bbox-view .scope .measure-grid .measure-clock td:first-child:before{content:"";display:inline-block;vertical-align:-1px;border:1px solid currentColor;border-radius:50%;width:10px;height:10px;margin-right:6px;background:linear-gradient(currentColor,currentColor) 50% 25%/1px 4px no-repeat,linear-gradient(currentColor,currentColor) 75% 55%/4px 1px no-repeat}
+#bbox-view .scope .measure-grid .swatch{margin-right:8px}
+#bbox-view .scope .measure-grid th:nth-child(2){background:#d6f5f8;color:#006475}
+#bbox-view .scope .measure-grid th:nth-child(3){background:#ddf8e6;color:#006437}
+#bbox-view .scope .measure-grid td:nth-child(4){font-weight:600}
+#bbox-view .scope .measure-grid tbody tr:hover td{background:#edf7f4}
+@container (max-width:800px){
+ #bbox-view .scope .measure-panel{width:calc(100% - 18px)}
+ #bbox-view .scope .measure-options{gap:5px 12px;padding:6px 9px;font-size:12px}
+ #bbox-view .scope .measure-summary{order:1;width:100%;border:0;padding:0;gap:5px 12px;font-size:12px}
+ #bbox-view .scope .measure-grid :is(th,td){padding:0 7px;font-size:12px}
+}
+@container (max-width:540px){
+ #bbox-view .scope .bar{height:auto;flex-wrap:wrap;padding-block:6px;gap:6px}
+ #bbox-view .scope .bar .filename{order:4;flex-basis:100%}
+ #bbox-view .scope .bar button{padding:5px 6px}
+ #bbox-view .scope .bar .logo{margin-right:auto}
+ #bbox-view .scope .logo span{display:none}
+ #bbox-view .scope .measure-grid :is(th,td):first-child{min-width:110px}
+}
+#bbox-view .scope .measure-grid table{table-layout:fixed;min-width:870px}
+#bbox-view .scope .measure-grid th:first-child{width:20%}
+#bbox-view .scope .measure-grid th:last-child{width:15%}
+#bbox-view .scope .measure-grid:has(th:nth-child(5)) :is(th,td){padding-inline:clamp(5px,.65cqw,10px)}
+#bbox-view .scope .measure-grid table:not(:has(th:nth-child(5))){min-width:500px}
+#bbox-view .scope .measure-grid table:not(:has(th:nth-child(5))) th:first-child{width:38%}
+#bbox-view .scope .measure-grid table:not(:has(th:nth-child(5))) th:last-child{width:22%}
+/* Leave both horizontal cursor handles accessible beside the default panel. */
+@container (min-width:680px){
+ #bbox-view .scope .measure-panel.horizontal:not(.sized){max-width:calc(100% - 164px)}
+}
+#bbox-view .scope .measure-grid td:first-child{white-space:normal;overflow-wrap:anywhere}
+@media (max-height:800px){
+ #bbox-view .scope .measure-grid{max-height:176px}
+ #bbox-view .scope .measure-grid :is(th,td),#bbox-view .scope .measure-grid .measure-clock td{height:22px}
+ #bbox-view .scope .measure-head{min-height:32px}
+}

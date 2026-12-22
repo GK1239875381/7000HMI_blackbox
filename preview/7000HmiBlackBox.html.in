@@ -836,6 +836,7 @@
 <script src="software-versions.js"></script>
 <script src="hmi-parameters.js"></script>
 <script src="bbox-scope.js"></script>
+<script src="bbox-measure.js"></script>
 <script src="bbox.js"></script>
 <script src="log-info.js"></script>
 <script>

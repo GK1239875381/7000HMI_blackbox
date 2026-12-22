@@ -86,6 +86,7 @@ const BboxScope = (() => {
   const paths={
    wave:"M2 12h5l3-9 4 18 3-9h5", file:"M14 2H5v20h14V7z M14 2v6h5 M8 12h8 M8 16h8",
    fit:"M8 3H3v5 M16 3h5v5 M3 16v5h5 M16 21h5v-5 M6 12h3l2-5 3 10 2-5h2",
+   measure:"M5 3v18M19 3v18M3 3h4m10 0h4M3 21h4m10 0h4M7.5 12h9m-6-3-3 3 3 3m3-6 3 3-3 3",
    tile:"M3 3h18v4H3z M3 10h18v4H3z M3 17h18v4H3z",
    list:"M9 5h12 M9 12h12 M9 19h12 M3 4h2v2H3z M3 11h2v2H3z M3 18h2v2H3z",
    tune:"M3 5h4m4 0h10 M3 12h11m4 0h3 M3 19h5m4 0h9 M11 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M12 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
@@ -125,8 +126,11 @@ const BboxScope = (() => {
           return '<tr'+color(i)+'><td><span class="swatch"></span><span class="signal-name">'+names[i]+'</span></td><td>'+select("group",options(range(20).map(x=>x+1),st.group[i]),"组号","num")+'</td><td>'+check(st.dots[i],'data-dots="'+i+'"',names[i]+"曲线点")+'</td><td><input type="color" value="'+st.colors[i]+'" data-color="'+i+'" aria-label="'+names[i]+'颜色"></td><td>'+select("mode",options(["采样值","原始数据","Bit"],mode(i)),"显示类型")+'</td><td>'+(st.bits[i]<0?'<span class="dash">—</span>':select("bit",options(range(16),st.bits[i]),"位号","num"))+'</td></tr>';
       }).join("")+'</tbody></table>'+(st.sel.length?"":'<div class="empty" style="color:#536c67">请先选择通道</div>')+'</div>';
     }
+    const measure = BboxMeasure.create({app, st, names, get, icon, render, scope:BboxScope});
     let defaults;
     function render(){
+      if(!st.sel.length)measure.enabled=false;
+      const tableScroll = q(".measure-grid")?.scrollTop || 0;
       const drawerScroll = q(".drawer")?.scrollTop || 0;
       drag = null;
       if(!st.sel.includes(st.focus))st.focus=st.sel[0]??-1;
@@ -139,16 +143,19 @@ const BboxScope = (() => {
       const limits=new Map();
       for(const [g,ids] of groups)limits.set(g,scaleFor(ids));
       defaults=canvasScales(limits,st.tiled);
+      const measuring=measure.enabled && st.sel.length>0;
+      app.classList.toggle("measuring",measuring);
       const conf=st.panel==="config",side=st.panel==="side";
       const legend=i=>'<div class="key"'+color(i)+'>'+check(true,'data-channel="'+i+'"',"显示"+names[i])+btn("key"+i,names[i]+badge(i)+'<b data-val="'+i+'"></b>',names[i]+'，第'+st.group[i]+'组，切换纵轴','aria-pressed="'+(st.focus===i)+'"')+'</div>';
-      app.innerHTML='<div class="bar"><div class="logo">'+icon("wave")+'<span>7000 HMI 示波器</span></div><div class="filename">'+icon("file")+'</div>'+btn("fit",icon("fit")+"自适应","自适应",'aria-pressed="'+!st.tiled+'"')+btn("tile",icon("tile")+"平铺","平铺",'aria-pressed="'+st.tiled+'"')+'</div>'+
+      app.innerHTML='<div class="bar"><div class="logo">'+icon("wave")+'<span>7000 HMI 示波器</span></div><div class="filename">'+icon("file")+'</div>'+btn("fit",icon("fit")+"自适应","自适应",'aria-pressed="'+!st.tiled+'"')+btn("tile",icon("tile")+"平铺","平铺",'aria-pressed="'+st.tiled+'"')+
+        btn("measure",icon("measure")+"游标","游标",'aria-pressed="'+measuring+'"'+(st.sel.length?"":" disabled"))+'</div>'+
         '<div class="desk">'+(side?drawer():'<div class="channel-rail">'+btn("side",icon("list")+'<span>通道选择</span>'+icon("right"),"通道选择")+'</div>')+
         '<div class="monitor"><div class="bank">'+(st.sel.length?
           '<div class="legend"><div class="keys">'+st.sel.map(legend).join("")+'</div></div>'+
-          '<div class="plot"><div class="yzone"></div><div class="ink"></div></div>':
+          '<div class="plot"><div class="yzone"></div><div class="ink"></div></div>'+(measuring?measure.panel():""):
           '<div class="empty">请在「通道选择」中勾选波形</div>')+
         '</div><div class="ruler"></div><div class="navline"><span>点号</span><div class="overview"></div></div><div class="floating" hidden></div></div></div>'+
-        '<div class="foot">'+btn("config",icon("tune")+"通道配置"+icon(conf?"down":"up"),"通道配置")+'<span class="count">'+st.sel.length+' 通道　'+groups.size+' 组</span><span class="rates">快环 0.2 ms/点　 慢环 2 ms/点</span><span class="point">相对时间　<strong></strong> ms</span></div>'+(conf?config():"");
+        '<div class="foot">'+btn("config",icon("tune")+"通道配置"+icon(conf?"down":"up"),"通道配置")+'<span class="count">'+st.sel.length+' 通道　'+groups.size+' 组</span><span class="rates">快环 0.2 ms/点　 慢环 2 ms/点</span><span class="point">'+(measuring?'':'相对时间　<strong></strong> ms')+'</span></div>'+(conf?config():"");
       q(".filename").append(pick);
       if (side) q(".drawer").scrollTop = drawerScroll;
       q(".floating").classList.toggle("dense",st.sel.length>16);
@@ -159,7 +166,9 @@ const BboxScope = (() => {
       view=box?{box,zone:q(".yzone"),ink:q(".ink")}:null;
       q(".ruler").setAttribute("aria-label","采样点号，滚轮缩放横轴，双击恢复全程");
       current=q(".monitor");obs.disconnect();obs.observe(current);
+      if(measuring)obs.observe(box);
       plot();
+      if(measuring)q(".measure-grid").scrollTop=tableScroll;
     }
     const percent=i=>(i-st.lo)*100/(st.hi-st.lo);
     function faultPins(l,W,H){
@@ -268,8 +277,13 @@ const BboxScope = (() => {
       q(".overview").innerHTML='<svg class="trace" viewBox="0 0 1000 26" preserveAspectRatio="none">'+overview+'</svg><i class="faultmark" style="left:'+(-start*100/span)+'%"></i><div class="viewspan"><i class="handle" data-drag="lo"></i><i class="handle" data-drag="hi"></i></div>';
     }
     function cursor(){
-      const left=percent(st.p);
+      // Keep the same space for single-cursor values when their labels are hidden.
       qa("[data-val]").forEach(e=>e.textContent=readout(+e.dataset.val));
+      if(measure.enabled && view){
+        measure.draw(view);
+        return;
+      }
+      const left=percent(st.p);
       q(".point strong").textContent=fmt(st.p);
       const ruler=q(".ruler"), cursorX=ruler.clientWidth*left/100;
       ruler.querySelectorAll(".sample-row").forEach(row=>{
@@ -314,6 +328,11 @@ const BboxScope = (() => {
     }
     app.addEventListener("click",e=>{
       const k=e.target.closest("[data-op]")?.dataset.op;if(!k)return;
+      if(k==="measure"){
+        measure.enabled=!measure.enabled;
+        st.lock=false;
+        lastTap=null;
+      }
       if(k==="side"||k==="config")st.panel=st.panel===k?"":k;
       if(k==="pin")st.pin=!st.pin;
       if(k.startsWith("fold")){const n=+k.slice(4);st.fold[n]=!st.fold[n]}
@@ -323,6 +342,7 @@ const BboxScope = (() => {
       hover=false;render();
     });
     app.addEventListener("change",e=>{
+      if(e.target.closest(".measure-panel"))return;
       const t=e.target,d=t.dataset;
       if("channel" in d||"set" in d){
         const ids="channel" in d?[+d.channel]:+d.set===2?all:+d.set===0?all.slice(0,6):all.slice(6);
@@ -345,7 +365,7 @@ const BboxScope = (() => {
     };
     let lastTap=null;
     app.addEventListener("pointerdown",e=>{
-      if(e.target.closest(".yzone,.ruler"))return;
+      if(e.target.closest(".yzone,.ruler,.measure-line,.measure-panel"))return;
       const box=e.target.closest(".plot,.overview");if(!box)return;
       const onPlot=view?.box===box;
       const hit=onPlot?nearest(e,view):-1;
@@ -370,11 +390,11 @@ const BboxScope = (() => {
         else {const len=d.hi-d.lo;st.lo=clamp(Math.round(d.lo+delta*(d.type==="plot"?-len:span)),start,end-len);st.hi=st.lo+len}
         st.p=clamp(st.p,st.lo,st.hi);plot();return;
       }
-      if(st.lock)return;
+      if(st.lock||measure.enabled)return;
       const box=!e.target.closest(".yzone")&&e.target.closest(".plot");if(box){mouseY=e.clientY-current.getBoundingClientRect().top;hover=true;st.p=locate(e,box);cursor()}
       else if(hover){hover=false;cursor()}
     });
-    app.addEventListener("pointerleave",()=>{hover=false;if(q(".cp"))cursor()});
+    app.addEventListener("pointerleave",()=>{hover=false;if(!measure.enabled&&q(".cp"))cursor()});
     app.addEventListener("pointercancel",()=>{drag=null});
     app.addEventListener("pointerup",e=>{
       if(!drag)return;
@@ -390,8 +410,8 @@ const BboxScope = (() => {
           renderOverview();
           qa('.key button').forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.op==="key"+st.focus)));
           plot();
-        }else st.lock=!st.lock;
-        if(st.panel==="side"&&!st.pin){st.panel="";render()}else cursor();
+        }else if(!measure.enabled)st.lock=!st.lock;
+        if(st.panel==="side"&&!st.pin){st.panel="";render()}else if(!measure.enabled)cursor();
       }else if(!drag.moved){const [start,end]=extent(st.sel),span=st.hi-st.lo;st.lo=clamp(start+Math.round(drag.start*(end-start)-span/2),start,end-span);st.hi=st.lo+span;st.p=clamp(st.p,st.lo,st.hi);plot()}
       drag=null;
     });
@@ -439,6 +459,6 @@ const BboxScope = (() => {
     return () => obs.disconnect();
   }
 
-  return {mount, initial, timeAt, sampleAt, pointNumber, pointRulers, extent, overlap, timeWindow, amplitudeWindow, canvasScales, displayValue};
+  return {mount, initial, step, timeAt, sampleAt, pointNumber, pointRulers, extent, overlap, timeWindow, amplitudeWindow, canvasScales, displayValue};
 })();
 if (typeof module !== "undefined") module.exports = BboxScope;

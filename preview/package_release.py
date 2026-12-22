@@ -10,6 +10,8 @@ from build_standalone import APP_VERSION, render
 
 
 ROOT = Path(__file__).resolve().parents[1]
+ZIP_NAME = f"7000HmiBlackBox-{APP_VERSION}-offline.zip"
+HTML_NAME = f"7000HmiBlackBox_win-{APP_VERSION}.html"
 SAMPLES = ("fault-with-clock.mock.json", "fault-relative-only.mock.json")
 
 
@@ -32,10 +34,11 @@ def package():
     guide = guide.replace("[日志信息交接说明](preview/LOG_INFO_HANDOFF.md)", "同目录的《日志信息交接说明.md》")
     guide = guide.replace("[黑匣子数据处理交接说明](preview/BBOX_HANDOFF.md)", "同目录的《黑匣子数据处理交接说明.md》")
     guide = re.sub(r"^1\. .*7000HmiBlackBox-offline\.zip.*$",
-                   "1. 找到已下载的 7000HmiBlackBox-offline.zip。", guide, count=1, flags=re.M)
+                   f"1. 找到已下载的 {ZIP_NAME}。", guide, count=1, flags=re.M)
+    guide = guide.replace("7000HmiBlackBox_win.html", HTML_NAME)
     guide = re.sub(r'[*#`]', '', guide).replace("\n", "\r\n")
     files = {
-        "7000HmiBlackBox_win.html": page,
+        HTML_NAME: page,
         "README.txt": guide.encode("utf-8-sig"),
         "日志信息交接说明.md": public_notes("LOG_INFO_HANDOFF.md"),
         "黑匣子数据处理交接说明.md": public_notes("BBOX_HANDOFF.md"),
@@ -49,7 +52,7 @@ def package():
         files["samples/" + name] = sample
     folder = ROOT / "artifacts" / "release"
     folder.mkdir(parents=True, exist_ok=True)
-    output = folder / "7000HmiBlackBox-offline.zip"
+    output = folder / ZIP_NAME
     with ZipFile(output, "w") as archive:
         for name, data in files.items():
             if any(marker in data for marker in [b"/Users/", b"-----BEGIN PRIVATE KEY", b"github_pat_"]):
