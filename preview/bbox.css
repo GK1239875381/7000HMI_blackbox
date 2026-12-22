@@ -93,9 +93,8 @@
 #bbox-view .scope .config input[type=color]{padding:2px 3px;cursor:pointer}
 #bbox-view .scope .config input[type=color]::-webkit-color-swatch-wrapper{padding:1px}
 #bbox-view .scope .config input[type=color]::-webkit-color-swatch{border:none;border-radius:2px}
-#bbox-view .scope .config .dash{color:#8ca09c}
 #bbox-view .scope .floating{position:absolute;z-index:3;pointer-events:none;background:#152124;border:1px solid #445357;border-radius:6px;padding:8px 10px;font-size:12px;box-shadow:0 4px 18px #0007}
-#bbox-view .scope .floating>div{display:grid;grid-template-columns:10px minmax(90px,1fr) 46px;align-items:center;gap:7px;line-height:21px}
+#bbox-view .scope .floating>div{display:grid;grid-template-columns:10px minmax(90px,1fr) max-content;align-items:center;gap:7px;line-height:21px}
 #bbox-view .scope .floating b{display:block;color:#ffda74;margin-bottom:4px}
 #bbox-view .scope .floating strong{text-align:right;font:650 12px var(--mono);color:var(--color)}
 #bbox-view .scope .key em{font-style:normal;font-size:11px;color:#fcce83}
@@ -124,7 +123,7 @@
  #bbox-view .scope .config .swatch{display:none}
  #bbox-view .scope .config .picker select{padding:0 10px 0 2px}
  #bbox-view .scope .config .picker:after{right:4px;width:4px;height:4px}
- #bbox-view .scope .config th:nth-child(5){width:19%}
+ #bbox-view .scope .config th:nth-child(5){width:24%}
  #bbox-view .scope .config th:nth-child(3){width:12%}
  #bbox-view .scope .monitor{--axis:46px;--end:15px}
  #bbox-view .scope .plot{min-height:52px}
@@ -232,7 +231,7 @@
 }
 #bbox-view .scope .drawer {overflow-y:auto; max-height:max(390px,100dvh - 225px)}
 #bbox-view .scope .config {overflow-x:auto}
-#bbox-view .scope .config table {min-width:465px}
+#bbox-view .scope .config table {min-width:360px}
 #bbox-view .scope .sample-dot {pointer-events:none}
 #bbox-view .scope .floating {max-height:100%}
 #bbox-view .scope .ruler {z-index:1}
@@ -260,6 +259,8 @@
 #bbox-view .scope .bar [data-op=measure]:before{position:absolute;content:"";left:-9px;height:20px;width:1px;background:#44615b}
 #bbox-view .scope.measuring{--a:#34e2f5;--b:#60ef82}
 #bbox-view .scope.measuring :is(.cursor,.cp,.key b){visibility:hidden}
+#bbox-view .scope.measuring .key em {order:1}
+#bbox-view .scope.measuring .key b {order:2}
 #bbox-view .scope.measuring .key [aria-pressed=true]{text-decoration:underline;text-underline-offset:3px}
 #bbox-view .scope :is(.measure-line,.measure-tag)[data-index="0"]{--tint:var(--a)}
 #bbox-view .scope :is(.measure-line,.measure-tag)[data-index="1"]{--tint:var(--b)}
@@ -372,4 +373,54 @@
  #bbox-view .scope .measure-grid{max-height:176px}
  #bbox-view .scope .measure-grid :is(th,td),#bbox-view .scope .measure-grid .measure-clock td{height:22px}
  #bbox-view .scope .measure-head{min-height:32px}
+}
+
+/* Engineering values and the per-import parameter editor. */
+#bbox-view .scope .floating strong {white-space:nowrap}
+#bbox-view .scope .monitor:has(.key em) {--axis:76px}
+#bbox-view .scope .yzone {color:var(--axis-color);font:600 12px var(--mono);padding:2px 0 0 6px}
+#bbox-view .scope .key em {color:var(--color);opacity:.88}
+#bbox-view .scope .key:has(em) b {min-width:7ch}
+#bbox-view .scope .foot [data-op=params] {margin-left:-10px}
+#bbox-view .scope .config th:last-child {width:24%}
+@container (max-width:640px) {
+  #bbox-view .scope .foot [data-op=params] {margin-left:0}
+  #bbox-view .scope .foot .point {white-space:normal}
+  #bbox-view .scope .monitor:has(.key em) {--axis:65px}
+}
+.bb-convert {
+  width:min(540px,calc(100% - 24px)); max-width:none; max-height:calc(100dvh - 24px);
+  padding:0; border:1px solid var(--line); border-radius:14px; color:var(--ink);
+  box-shadow:0 18px 72px #061b1940; font-size:14px; line-height:1.5;
+}
+.bb-convert::backdrop {background:#0b24219c}
+.bb-convert form {display:flex;flex-direction:column;max-height:calc(100dvh - 28px)}
+.bb-convert header,.bb-convert footer {display:flex;align-items:center;gap:8px;padding:14px 20px}
+.bb-convert header {justify-content:space-between;padding-bottom:6px}
+.bb-convert h2 {font-size:18px;margin:0}
+.bb-convert footer {border-top:1px solid var(--line);justify-content:flex-end;flex-wrap:wrap}
+.bb-convert .bb-close {border:0;color:var(--muted);background:none;font:22px/30px system-ui}
+.bb-convert .bb-content {overflow:auto;padding:4px 20px 16px;overflow-wrap:anywhere}
+.bb-convert p {margin:0;color:var(--muted);font-size:13px}
+.bb-convert .bb-group {display:flex;gap:10px;padding:12px;margin-top:14px;cursor:pointer;border:1px solid var(--line);border-radius:8px;font-weight:600}
+.bb-group:has(input:checked) {background:var(--green-light);border-color:#88bfb3}
+.bb-group input {width:16px;height:16px;accent-color:var(--green);margin:3px 0}
+.bb-convert small {display:block;color:var(--muted);font-size:12px;font-weight:400}
+.bb-convert .bb-params {margin:12px 0}
+.bb-param {display:grid;grid-template-columns:minmax(120px,1.45fr) minmax(114px,1fr) minmax(80px,1fr);align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.bb-param label {font-weight:550}
+.bb-param label small {font:12px/1.5 var(--mono)}
+.bb-amount {display:flex;align-items:center;gap:5px;border:1px solid #b4c9c4;border-radius:6px;padding:7px 8px}
+.bb-amount:focus-within {border-color:var(--green);box-shadow:0 0 0 2px #09876c22}
+.bb-amount input {width:100%;min-width:0;padding:0;border:none;outline:none;background:none;color:var(--ink);font:14px/1.5 var(--mono)}
+.bb-amount span {flex:none;white-space:nowrap;color:var(--muted);font-size:12px}
+.bb-missing .bb-amount {background:#fffbef;border-color:#e2bb81}
+.bb-missing>small,.bb-convert .bb-warn {color:#974607}
+.bb-convert .bb-check {margin-top:12px}
+.bb-reload {border:0;background:none;color:var(--green);padding:0;font-size:13px;font-weight:600}
+@media(max-width:475px){
+  .bb-convert .bb-content,.bb-convert header,.bb-convert footer {padding-inline:14px}
+  .bb-param {grid-template-columns:1fr minmax(100px,42%);gap:3px 8px}
+  .bb-param>small {grid-column:1/-1}
+  .bb-convert footer .button {font-size:13px;padding:7px}
 }

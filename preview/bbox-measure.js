@@ -7,10 +7,6 @@ const BboxMeasure = (() => {
   const letters = ["A","B"];
   const ms = t => (t/5).toFixed(1)+" ms";
   const fmt = x => x == null ? "—" : String(+x.toFixed(3));
-  const signed = x => {
-    const value=fmt(x);
-    return Number(value)>0?"+"+value:value;
-  };
 
   // Shared horizontal cursors are fractions of the plot height from the bottom.
   // Use the same full-canvas scales as the traces, including tiled offsets and zoom.
@@ -78,7 +74,7 @@ const BboxMeasure = (() => {
     return {x,y,width,height};
   }
 
-  function create({app,st,names,get,icon,render,scope}){
+  function create({app,st,names,get,icon,render,unit,label,format,scope}){
     const q=s=>app.querySelector(s);
     let horizontal=false, locked=false, times=null, levels=null, view;
     let drag=null, frame=null, domain;
@@ -181,10 +177,15 @@ const BboxMeasure = (() => {
         : `第 ${scope.pointNumber(st.sel[0],t)} 点`;
       const amplitudes=i=>levelReadings(levels,view.scales.get(st.group[i]));
       const [a,b]=horizontal?amplitudes(st.focus):times;
-      const diff=horizontal?signed(b-a):ms(b-a);
+      const suffix=unit(st.focus)?" "+unit(st.focus):"";
+      const shown=(i,value,delta=false)=>{
+        const str=unit(i) ? String(format(i,value)) : fmt(value);
+        return delta&&Number(str)>0?"+"+str:str;
+      };
+      const diff=horizontal?shown(st.focus,b-a,true)+suffix:ms(b-a);
       const focus=horizontal?`<span class="axis-name">纵轴 · ${names[st.focus]}</span>`:"";
       q(".measure-summary").innerHTML=focus+[a,b].map((v,k)=>
-        `<span class="measure-${letters[k]}"><b>${letters[k]}</b>${horizontal?fmt(v):point(v)}</span>`).join("")+
+        `<span class="measure-${letters[k]}"><b>${letters[k]}</b>${horizontal?shown(st.focus,v)+suffix:point(v)}</span>`).join("")+
         `<strong>${horizontal?"B − A":"Δt"} = ${diff}</strong>`;
       q(".point").innerHTML=(horizontal?names[st.focus]+" 幅值差":"时间差")+`　<strong>${diff}</strong>`;
       const cells=values=>values.map(v=>`<td>${v}</td>`).join("");
@@ -192,8 +193,8 @@ const BboxMeasure = (() => {
       for(const i of st.sel){
         const data=horizontal?amplitudes(i):readings(scope,get,i,a,b);
         const values=data.map((v,j)=>
-          v===null?"—":j===2?signed(v):j===3||j===4?v.toFixed(2):fmt(v));
-        const mode=st.bits[i]===-1?"":st.bits[i]===-2?" · 原始数据":" · Bit "+st.bits[i];
+          v===null?"—":j===3||j===4?v.toFixed(2):shown(i,v,j===2));
+        const mode=label(i)?" · "+label(i):"";
         rows+=`<tr${horizontal&&i===st.focus?' aria-current="true"':''}><td><i class="swatch" style="--color:${st.colors[i]}"></i>${names[i]}${mode}</td>${cells(values)}</tr>`;
       }
       q(".measure-grid tbody").innerHTML=rows;

@@ -66,7 +66,7 @@ const Bbox = (() => {
   }
 
   const disposers = new WeakMap();
-  function mount(root, records) {
+  function mount(root, records, options = {}) {
     disposers.get(root)?.();
     disposers.delete(root);
     if (!records.length) {
@@ -83,6 +83,7 @@ const Bbox = (() => {
       </div>
       <details><summary>多级故障信息（26 项）</summary><div class="bb-grid"></div></details>
       <details><summary>黑匣子配置数据（40 项）</summary><div class="bb-grid"></div></details>`;
+    const session = BboxEngineering.createSession(options);
     const pick = document.createElement("select");
     pick.setAttribute("aria-label","黑匣子记录");
     records.forEach((record,i) => pick.add(new Option(record.name, i)));
@@ -101,7 +102,7 @@ const Bbox = (() => {
       faultGrid.innerHTML = fields.map((k,i)=>`<div>${k}<b>${fault[i]}</b></div>`).join("");
       configGrid.innerHTML = config.map((v,i)=>`<div>${code(i)}　通道${i%20+1}${i<20?"信号源选择":"采样间隔设定"}<b>${v}</b></div>`).join("");
       disposers.get(root)?.();
-      disposers.set(root, BboxScope.mount(root.querySelector(".bb-body"),record,names,pick));
+      disposers.set(root, BboxScope.mount(root.querySelector(".bb-body"),record,names,pick,session));
     }
 
     root.querySelector(".bb-actions button").onclick = () => {

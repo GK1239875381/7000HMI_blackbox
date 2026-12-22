@@ -2,6 +2,7 @@
 
 // One tick is 0.2 ms. Sample 301 is the provisional fault reference for both loops.
 const BboxScope = (() => {
+  const engineeringRules=typeof module!=="undefined" && module.exports ? require("./bbox-engineering.js") : BboxEngineering;
   const step = i => i < 6 ? 1 : 10;
   const timeAt = (i,p) => (p-300)*step(i);
   const sampleAt = (i,t) => t%step(i)===0 && t>=timeAt(i,0) && t<=timeAt(i,399)
@@ -39,11 +40,10 @@ const BboxScope = (() => {
     });
   }
 
-  // -1 is the signed sample from Bbox.parse, -2 is the original word, 0..15 select one bit.
-  function displayValue(sample, bit) {
-    if (bit === -1) return sample;
-    if (bit === -2) return sample & 0xffff;
-    return (sample >>> bit) & 1;
+  function displayValue(sample, mode, i, settings) {
+    if(mode==="原始数据")return sample & 0xffff;
+    if(mode==="工程值")return engineeringRules.engineeringValue(i,sample,settings);
+    return sample;
   }
 
   function initial(count) {
@@ -51,7 +51,7 @@ const BboxScope = (() => {
     return {
       sel, focus:0, tiled:false,
       group:[1,1,2,2,3,3,4,4,4,5,5,5,6,6,7,8,9,10,11,12].slice(0,count),
-      colors:palette.slice(0,count), dots:Array(count).fill(false), bits:Array(count).fill(-1),
+      colors:palette.slice(0,count), dots:Array(count).fill(false), modes:Array(count).fill("采样值"),
       panel:"", fold:[false,false], pin:false, lo:-300, hi:99, p:0, lock:false, ranges:{}
     };
   }
@@ -64,9 +64,9 @@ const BboxScope = (() => {
     return [left,left+next];
   }
 
-  function amplitudeWindow({low,high}, base, ratio, factor, rows=1) {
+  function amplitudeWindow({low,high}, base, ratio, factor, rows=1, minimum=1) {
     const span = high-low, anchor = high-span*ratio;
-    const next = clamp(span*factor,rows,8*(base.high-base.low));
+    const next = clamp(span*factor,rows*minimum,8*(base.high-base.low));
     return {high:anchor+ratio*next,low:anchor-(1-ratio)*next};
   }
 
@@ -96,20 +96,36 @@ const BboxScope = (() => {
   const icon=k=>'<svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
   const palette=["#52bfff","#ff9960","#55dc96","#e299ff","#fcd064","#ff7399","#ff7080","#69ee93","#779aff","#fbd365","#ca91ff","#4adbdc","#ffd15f","#61b5ff","#ee9ac7","#e4cd79","#70e1bf","#c5afef","#ff885f","#8fceff"];
 
-  function mount(root, record, names, pick) {
+  function mount(root, record, names, pick, session) {
     const all = range(record.waves.length);
     const st = initial(all.length);
     const app = document.createElement("div");
     app.className = "scope";
     root.replaceChildren(app);
     let drag = null, view = null, current, hover = false, mouseY = 0;
-    const get = (i,p) => displayValue(record.waves[i][p], st.bits[i]);
+    const {rules}=engineeringRules;
+    const mode=i=>st.modes[i];
+    const engineering=i=>mode(i)==="工程值";
+    const unit=i=>engineering(i)?rules[i].unit:"";
+    const get=(i,p)=>displayValue(record.waves[i][p],mode(i),i,session.settings(record));
+    const label=i=>mode(i)==="采样值"?"":unit(i)||mode(i);
+    const decimalMode=i=>engineering(i)&&rules[i].decimals!==undefined;
+    const format=(i,v)=>v==="—"||!engineering(i) ? v : decimalMode(i) ? v.toFixed(rules[i].decimals) : String(+v.toFixed(3));
+    const valueText=i=>{const v=readout(i);return format(i,v)+(unit(i)&&v!=="—"?" "+unit(i):"")};
     const fit=limits=>{[st.lo,st.hi]=limits;st.p=clamp(st.p,st.lo,st.hi);st.ranges={};st.lock=false;hover=false};
     const readout=i=>{const p=sampleAt(i,st.p);return p===null?"—":get(i,p)};
     const lineWidth=1.5;
     const q=s=>app.querySelector(s),qa=s=>Array.from(app.querySelectorAll(s));
-    const mode=i=>st.bits[i]===-1?"采样值":st.bits[i]===-2?"原始数据":"Bit";
-    const badge=i=>st.bits[i]===-1?"":'<em>'+(st.bits[i]===-2?"原始数据":"Bit "+st.bits[i])+'</em>';
+    const badge=i=>label(i)?'<em>'+label(i)+'</em>':"";
+    function convert(index){
+      engineeringRules.open({session,record,st,names,index,apply(ids,changed){
+        for(const i of ids)st.modes[i]="工程值";
+        for(const i of all)if(ids.includes(i) || (engineering(i)&&changed.includes(rules[i].code)))
+          delete st.ranges[st.group[i]];
+        render();
+        q(index===undefined?'[data-op="params"]':'[data-mode="'+index+'"]')?.focus({preventScroll:true});
+      }});
+    }
     const color=i=>' style="--color:'+st.colors[i]+'"';
     const check=(flag,tag,label)=>'<input type="checkbox" '+tag+' aria-label="'+label+'" '+(flag?'checked':'')+'>';
     const btn=(op,text,label,attr="")=>'<button type="button" data-op="'+op+'" aria-label="'+label+'" '+attr+'>'+text+'</button>';
@@ -121,16 +137,17 @@ const BboxScope = (() => {
       return '<aside class="drawer"><div class="drawer-head">'+icon("list")+'<b>通道选择</b>'+btn("pin",icon("pin"),"固定面板",'aria-pressed="'+st.pin+'"')+btn("side",icon("left"),"收起通道选择")+'</div>'+folder(2,"全部通道",all)+folder(0,"快环",all.slice(0,6))+(all.length>6?folder(1,"慢环",all.slice(6)):"")+'</aside>';
     }
     function config(){
-      return '<div class="config"><table><thead><tr>'+["通道名称","组号","曲线点","颜色","显示类型","Bit 显示位"].map(x=>'<th>'+x+'</th>').join("")+'</tr></thead><tbody>'+st.sel.map(i=>{
+      return '<div class="config"><table><thead><tr>'+["通道名称","组号","曲线点","颜色","显示类型"].map(x=>'<th>'+x+'</th>').join("")+'</tr></thead><tbody>'+st.sel.map(i=>{
           const select=(key,content,label,cls="")=>'<span class="picker '+(cls?"narrow":"")+'"><select data-'+key+'="'+i+'" class="'+cls+'" aria-label="'+names[i]+label+'">'+content+'</select></span>';
-          return '<tr'+color(i)+'><td><span class="swatch"></span><span class="signal-name">'+names[i]+'</span></td><td>'+select("group",options(range(20).map(x=>x+1),st.group[i]),"组号","num")+'</td><td>'+check(st.dots[i],'data-dots="'+i+'"',names[i]+"曲线点")+'</td><td><input type="color" value="'+st.colors[i]+'" data-color="'+i+'" aria-label="'+names[i]+'颜色"></td><td>'+select("mode",options(["采样值","原始数据","Bit"],mode(i)),"显示类型")+'</td><td>'+(st.bits[i]<0?'<span class="dash">—</span>':select("bit",options(range(16),st.bits[i]),"位号","num"))+'</td></tr>';
+          return '<tr'+color(i)+'><td><span class="swatch"></span><span class="signal-name">'+names[i]+'</span></td><td>'+select("group",options(range(20).map(x=>x+1),st.group[i]),"组号","num")+'</td><td>'+check(st.dots[i],'data-dots="'+i+'"',names[i]+"曲线点")+'</td><td><input type="color" value="'+st.colors[i]+'" data-color="'+i+'" aria-label="'+names[i]+'颜色"></td><td>'+select("mode",options(["采样值","原始数据","工程值"],mode(i)),"显示类型")+'</td></tr>';
       }).join("")+'</tbody></table>'+(st.sel.length?"":'<div class="empty" style="color:#536c67">请先选择通道</div>')+'</div>';
     }
-    const measure = BboxMeasure.create({app, st, names, get, icon, render, scope:BboxScope});
+    const measure = BboxMeasure.create({app, st, names, get, icon, render, unit, label, format, scope:BboxScope});
     let defaults;
     function render(){
       if(!st.sel.length)measure.enabled=false;
       const tableScroll = q(".measure-grid")?.scrollTop || 0;
+      const configX=q(".config")?.scrollLeft||0;
       const drawerScroll = q(".drawer")?.scrollTop || 0;
       drag = null;
       if(!st.sel.includes(st.focus))st.focus=st.sel[0]??-1;
@@ -146,7 +163,7 @@ const BboxScope = (() => {
       const measuring=measure.enabled && st.sel.length>0;
       app.classList.toggle("measuring",measuring);
       const conf=st.panel==="config",side=st.panel==="side";
-      const legend=i=>'<div class="key"'+color(i)+'>'+check(true,'data-channel="'+i+'"',"显示"+names[i])+btn("key"+i,names[i]+badge(i)+'<b data-val="'+i+'"></b>',names[i]+'，第'+st.group[i]+'组，切换纵轴','aria-pressed="'+(st.focus===i)+'"')+'</div>';
+      const legend=i=>'<div class="key"'+color(i)+'>'+check(true,'data-channel="'+i+'"',"显示"+names[i])+btn("key"+i,names[i]+'<b data-val="'+i+'"></b>'+badge(i),names[i]+'，第'+st.group[i]+'组，切换纵轴','aria-pressed="'+(st.focus===i)+'"')+'</div>';
       app.innerHTML='<div class="bar"><div class="logo">'+icon("wave")+'<span>7000 HMI 示波器</span></div><div class="filename">'+icon("file")+'</div>'+btn("fit",icon("fit")+"自适应","自适应",'aria-pressed="'+!st.tiled+'"')+btn("tile",icon("tile")+"平铺","平铺",'aria-pressed="'+st.tiled+'"')+
         btn("measure",icon("measure")+"游标","游标",'aria-pressed="'+measuring+'"'+(st.sel.length?"":" disabled"))+'</div>'+
         '<div class="desk">'+(side?drawer():'<div class="channel-rail">'+btn("side",icon("list")+'<span>通道选择</span>'+icon("right"),"通道选择")+'</div>')+
@@ -155,8 +172,9 @@ const BboxScope = (() => {
           '<div class="plot"><div class="yzone"></div><div class="ink"></div></div>'+(measuring?measure.panel():""):
           '<div class="empty">请在「通道选择」中勾选波形</div>')+
         '</div><div class="ruler"></div><div class="navline"><span>点号</span><div class="overview"></div></div><div class="floating" hidden></div></div></div>'+
-        '<div class="foot">'+btn("config",icon("tune")+"通道配置"+icon(conf?"down":"up"),"通道配置")+'<span class="count">'+st.sel.length+' 通道　'+groups.size+' 组</span><span class="rates">快环 0.2 ms/点　 慢环 2 ms/点</span><span class="point">'+(measuring?'':'相对时间　<strong></strong> ms')+'</span></div>'+(conf?config():"");
+        '<div class="foot">'+btn("config",icon("tune")+"通道配置"+icon(conf?"down":"up"),"通道配置")+btn("params","基值信息","基值信息")+'<span class="count">'+st.sel.length+' 通道　'+groups.size+' 组</span><span class="rates">快环 0.2 ms/点　 慢环 2 ms/点</span><span class="point">'+(measuring?'':'相对时间　<strong></strong> ms')+'</span></div>'+(conf?config():"");
       q(".filename").append(pick);
+      if(conf)q(".config").scrollLeft=configX;
       if (side) q(".drawer").scrollTop = drawerScroll;
       q(".floating").classList.toggle("dense",st.sel.length>16);
       renderOverview();
@@ -193,6 +211,10 @@ const BboxScope = (() => {
     function scaleFor(ids){
       const z=ids.flatMap(i=>pts.map(p=>get(i,p)));
       const min=Math.min(...z),max=Math.max(...z),flat=min===max;
+      if(ids.some(decimalMode)){
+        const pad=flat ? Math.max(.005,Math.abs(min)*.05) : (max-min)*.08;
+        return {low:min-pad,high:max+pad};
+      }
       const span=flat?Math.max(2,Math.abs(min)*.1):max-min;
       const step=10**Math.floor(Math.log10(span/8));
       const stride=Math.max(1,[1,1.5,2,2.5,3,4,5,6,8,10,12].map(x=>Math.ceil(x*step)).find(x=>x*8>=Math.max(span+2,span*1.12)) || Math.ceil(span/6));
@@ -201,12 +223,13 @@ const BboxScope = (() => {
       if(span<=4){low=min-1;high=max+1}
       return {high,low};
     }
-    function scaledTicks(low,high,count){
-      const raw=(high-low)/count,unit=10**Math.floor(Math.log10(raw));
-      const stride=unit*([1,1.5,2,2.5,3,4,5,6,8,10].find(v=>v*unit>=raw*.93)||10);
+    function scaledTicks(low,high,count,minStep=0){
+      const raw=Math.max(minStep,(high-low)/count),unit=10**Math.floor(Math.log10(raw));
+      const steps=unit===minStep ? [1,2,3,4,5,6,8,10] : [1,1.5,2,2.5,3,4,5,6,8,10];
+      const stride=unit*(steps.find(v=>v*unit>=raw*.93)||10);
       const result=[];
       for(let i=Math.ceil(low/stride-1e-8);i<=Math.floor(high/stride+1e-8);i++){
-        result.push(+((i*stride).toFixed(3)));
+        result.push(+((i*stride).toPrecision(10)));
       }
       return result;
     }
@@ -238,16 +261,19 @@ const BboxScope = (() => {
       for (const g of defaults.keys()) if(st.ranges[g]) scales.set(g,st.ranges[g]);
       const {high,low}=scales.get(st.group[axis]);
       l.group=st.group[axis];l.scales=scales;l.base=defaults.get(l.group);
-      l.zone.setAttribute("aria-label","第"+l.group+"组，滚轮缩放纵轴，双击恢复量程");
+      const suffix=unit(axis)?" "+unit(axis):"";
+      l.zone.setAttribute("aria-label","第"+l.group+"组"+suffix+"，滚轮缩放纵轴，双击恢复量程");
+      l.zone.textContent=unit(axis);
       l.yf=(i,v)=>{const s=scales.get(st.group[i]);return (s.high-v)/(s.high-s.low)*100};
       box.style.setProperty("--axis-color",st.colors[axis]);
-      box.setAttribute("aria-label",names[axis]+" 纵轴 "+(+low.toFixed(3))+" 至 "+(+high.toFixed(3)));
+      box.setAttribute("aria-label",names[axis]+" 纵轴 "+(+low.toFixed(3))+" 至 "+(+high.toFixed(3))+suffix);
       let lines=ticks.map(p=>'<i class="tick" style="left:'+percent(p)+'%"></i>').join("");
-      const labels=scaledTicks(low,high,H>=420?12:8);
+      const frequency=unit(axis)==="Hz";
+      const labels=scaledTicks(low,high,H>=420?12:8,frequency ? 0.01 : 0);
       labels.forEach(v=>{
         const y=l.yf(axis,v);
         lines+='<i class="ytick '+(v===0?"zero":"")+'" style="top:'+y+'%"></i>';
-        lines+='<span class="y" style="top:'+y+'%">'+v+'</span>';
+        lines+='<span class="y" style="top:'+y+'%">'+(frequency?format(axis,v):v)+'</span>';
       });
       const mixed=ids.some(i=>i>=6)&&ids.some(i=>i<6);
       box.classList.toggle("combined",mixed);
@@ -278,7 +304,7 @@ const BboxScope = (() => {
     }
     function cursor(){
       // Keep the same space for single-cursor values when their labels are hidden.
-      qa("[data-val]").forEach(e=>e.textContent=readout(+e.dataset.val));
+      qa("[data-val]").forEach(e=>e.textContent=format(+e.dataset.val,readout(+e.dataset.val)));
       if(measure.enabled && view){
         measure.draw(view);
         return;
@@ -301,7 +327,7 @@ const BboxScope = (() => {
       }
       const float=q(".floating");float.hidden=(!hover&&!st.lock)||!view||current.clientWidth<345;
       if(!float.hidden){
-          float.innerHTML='<b>相对时间　'+fmt(st.p)+' ms'+(st.lock?"　已锁定":"")+'</b>'+st.sel.map(i=>'<div'+color(i)+'><span class="swatch"></span><span>'+names[i]+'</span><strong>'+readout(i)+'</strong></div>').join("");
+          float.innerHTML='<b>相对时间　'+fmt(st.p)+' ms'+(st.lock?"　已锁定":"")+'</b>'+st.sel.map(i=>'<div'+color(i)+'><span class="swatch"></span><span>'+names[i]+'</span><strong>'+valueText(i)+'</strong></div>').join("");
           const x=ruler.offsetLeft+cursorX;
           const marker=q(".ruler").offsetLeft+q(".ruler").clientWidth*percent(0)/100;
           const w=float.offsetWidth,space=current.clientWidth-w-4;
@@ -328,6 +354,7 @@ const BboxScope = (() => {
     }
     app.addEventListener("click",e=>{
       const k=e.target.closest("[data-op]")?.dataset.op;if(!k)return;
+      if(k==="params")return convert();
       if(k==="measure"){
         measure.enabled=!measure.enabled;
         st.lock=false;
@@ -352,9 +379,15 @@ const BboxScope = (() => {
       if("dots" in d)st.dots[+d.dots]=t.checked;
       if("group" in d){st.group[+d.group]=+t.value;st.ranges={}}
       if("color" in d)st.colors[+d.color]=t.value;
-      if("mode" in d){st.bits[+d.mode]=t.value==="Bit"?0:t.value==="原始数据"?-2:-1;delete st.ranges[st.group[+d.mode]]}
-      if("bit" in d){st.bits[+d.bit]=+t.value;delete st.ranges[st.group[+d.bit]]}
-      if(!("mode" in d || "bit" in d))st.lock=false;
+      if("mode" in d){
+        const i=+d.mode;
+        if(t.value==="工程值"){
+          t.value=st.modes[i]; // Stage the selection until confirmation, including Escape.
+          return convert(i);
+        }
+        st.modes[i]=t.value;
+        delete st.ranges[st.group[i]];
+      }else st.lock=false;
       hover=false;render();
     });
     const frac=(e,box)=>clamp((e.clientX-box.getBoundingClientRect().left)/box.clientWidth,0,1);
@@ -417,7 +450,9 @@ const BboxScope = (() => {
     });
     function zoomY(l,ratio,factor){
       const {low,high}=l.scales.get(l.group);
-      const bounds=amplitudeWindow({low,high},l.base,ratio,factor,st.tiled?defaults.size:1);
+      const decimal=st.sel.some(i=>st.group[i]===l.group&&decimalMode(i));
+      const bounds=amplitudeWindow({low,high},l.base,ratio,factor,st.tiled?defaults.size:1,
+        decimal?Math.min(.01,(l.base.high-l.base.low)/100):1);
       if(Math.abs(bounds.high-high)+Math.abs(bounds.low-low)<1e-8)return false;
       if(Math.abs(bounds.high-l.base.high)<1e-7&&Math.abs(bounds.low-l.base.low)<1e-7)delete st.ranges[l.group];
       else st.ranges[l.group]=bounds;

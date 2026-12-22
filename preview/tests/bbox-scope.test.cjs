@@ -10,8 +10,8 @@ test("start on fast channels only and never invent rows on partial records", () 
     assert.deepEqual(state.sel,Array.from({length:Math.min(n,6)},(_,i)=>i));
     assert.equal(state.tiled,false);
     assert.deepEqual([state.lo,state.hi],scope.extent(state.sel));
-    for(const a of [state.bits,state.dots,state.colors,state.group]) assert.equal(a.length,n);
-    assert.ok(state.bits.every(b=>b===-1));
+    for(const a of [state.modes,state.dots,state.colors,state.group]) assert.equal(a.length,n);
+    assert.ok(state.modes.every(m=>m==="采样值"));
   }
 });
 
@@ -29,12 +29,11 @@ test("both loops meet at sample 301 and their endpoints remain exact", () => {
   assert.deepEqual(scope.extent([0,6]),[-3000,990]);
 });
 
-test("sampling, unsigned word and individual bits agree for every 16-bit input", () => {
+test("sampling and unsigned word agree for every 16-bit input", () => {
   for(let raw=0;raw<=65535;raw++) {
     const sample=raw>32767 ? raw-65536 : raw;
-    assert.equal(scope.displayValue(sample,-1),sample);
-    assert.equal(scope.displayValue(sample,-2),raw);
-    for(let bit=0;bit<16;bit++)assert.equal(scope.displayValue(sample,bit),Math.floor(raw/2**bit)%2);
+    assert.equal(scope.displayValue(sample,"采样值"),sample);
+    assert.equal(scope.displayValue(sample,"原始数据"),raw);
   }
 });
 

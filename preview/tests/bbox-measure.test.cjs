@@ -40,11 +40,22 @@ test("locked cursors maintain signed separation through both limits",()=>{
   assert.deepEqual(move([-115,15],0,80,false,-300,99),[80,15]);
 });
 
-test("statistics follow raw words and selected bits",()=>{
-  for(const mode of [-2,15]){
-    const get=(_,p)=>scope.displayValue(p===300?-1:0,mode);
-    const top=mode===-2?65535:1;
-    assert.deepEqual(readings(scope,get,6,0,10),[top,0,-top,top/2,Math.sqrt(top**2/2),0,top,top]);
+test("statistics use unrounded engineering values, including negative differences",()=>{
+  const settings={"FF-16":{value:6600}};
+  const get=(_,p)=>scope.displayValue(p===300?-1:2,"工程值",6,settings);
+  const scale=6600/4096;
+  assert.deepEqual(readings(scope,get,6,0,10),[-scale,2*scale,3*scale,
+    scale/2,Math.sqrt(2.5*scale**2),-scale,2*scale,3*scale]);
+  assert.equal(readings(scope,get,6,10,0)[2],-3*scale);
+  assert.equal(readings(scope,()=>scope.displayValue(-1,"原始数据"),6,0,0)[0],65535);
+});
+
+test("frequency cursors and interval statistics use Hz without device settings",()=>{
+  for(const i of [12,13,19]){
+    const get=(channel,p)=>scope.displayValue([5000,4970,980][p-300],"工程值",channel);
+    const stats=readings(scope,get,i,0,20);
+    assert.deepEqual(stats.map(v=>v.toFixed(2)),
+      ["50.00","9.80","-40.20","36.50",(Math.hypot(50,49.7,9.8)/Math.sqrt(3)).toFixed(2),"9.80","50.00","40.20"]);
   }
 });
 

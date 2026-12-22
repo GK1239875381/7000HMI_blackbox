@@ -53,7 +53,6 @@
   .nav-symbol { width: 15px; height: 14px; border: 1.5px solid currentColor; border-radius: 3px; display: inline-grid; place-items: center; }
   .nav-symbol.lines::after { content: ""; width: 7px; height: 5px; border-block: 1px solid; }
   .nav-symbol.fiber::after { content: ""; width: 8px; height: 6px; background: currentColor; clip-path: polygon(0 45%, 21% 45%, 42% 0, 66% 70%, 79% 45%, 100% 45%, 100% 64%, 87% 64%, 65% 100%, 42% 36%, 28% 64%, 0 64%); }
-  .nav-symbol.grid::after { content: ""; width: 5px; height: 5px; border: 1px solid; }
   .nav-symbol.settings::after { content: ""; width: 7px; height: 6px; border-block: 1px solid; background: linear-gradient(currentColor, currentColor) center / 5px 1px no-repeat; }
   .rail-status { margin-top: auto; border-top: 1px solid #38524d; padding: 16px 6px 0; color: #a8c8c1; font-size: 13px; line-height: 1.6; }
   .rail-status strong { color: #e3f6f0; font-weight: 650; display: block; margin-bottom: 4px; }
@@ -118,7 +117,7 @@
   .timeline-tools { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 4px; color: var(--muted); font-size: 13px; }
   .timeline-tools .button { min-height: 28px; padding: 3px 8px; font-size: 13px; }
   .workspace { display: grid; grid-template-columns: minmax(0, 2.5fr) minmax(225px, 1fr); gap: 16px; align-items: start; }
-  .events-card, .channel-card { overflow: hidden; }
+  .events-card { overflow: hidden; }
   .events-card:has(.fiber-columns[open]) { overflow: visible; }
   .events-head { padding: 15px 16px 13px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
   .events-head > div { display: flex; gap: 9px; align-items: center; }
@@ -174,8 +173,19 @@
   .detail-empty { font-size: 14px; color: var(--muted); margin: 0; }
   .view-empty { padding: 20px; }
   .view-empty p { color: var(--muted); margin: 8px 0 0; font-size: 14px; }
-  .channel-card h2 { padding: 16px 18px; }
-  .channel-card tbody td:nth-child(2) { font-family: var(--mono); }
+  .record-context { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  #record-mode { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+  #record-mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #819795; }
+  #record-mode[data-mode="demo"] {
+    padding: 3px 9px; border: 1px solid #ebc783; border-radius: 6px;
+    color: #854405; background: #fff2d6; font-size: 13px; font-weight: 650;
+  }
+  #record-mode[data-mode="demo"]::before { background: #c57309; }
+  #record-mode[data-mode="field"] { color: var(--green-dark); font-weight: 650; }
+  #record-mode[data-mode="field"]::before { background: var(--green); }
+  #record-empty { padding: clamp(54px, 12vh, 130px) 20px; text-align: center; }
+  #record-empty svg { display: block; margin: 0 auto 16px; padding: 13px; width: 56px; height: 56px;
+    border-radius: 16px; background: var(--green-light); color: var(--green); }
   .parameter-intro { margin: 0 0 16px; }
   .parameter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .parameter-card { padding: 17px 18px 18px; }
@@ -421,7 +431,6 @@
     .timeline-head { flex-wrap: wrap; justify-content: flex-start; }
     .cursor-readout { justify-content: flex-start; }
     .events-table { min-width: 310px; }
-    .channel-card table { min-width: 460px; }
     .parameter-card { padding: 13px 12px; }
     .parameter-grid { gap: 12px; }
   }
@@ -452,7 +461,6 @@
       <button type="button" id="nav-log"><span class="nav-symbol log" aria-hidden="true"></span>日志信息</button>
       <button type="button" id="nav-fiber"><span class="nav-symbol fiber" aria-hidden="true"></span>光纤信息</button>
       <button type="button" id="nav-bbox"><span class="nav-symbol fiber" aria-hidden="true"></span>黑匣子波形</button>
-      <button type="button" id="nav-channels"><span class="nav-symbol grid" aria-hidden="true"></span>通道预览</button>
       <button type="button" id="nav-parameters"><span class="nav-symbol settings" aria-hidden="true"></span>系统参数</button>
     </nav>
     <div class="rail-status"><strong><span class="dot"></span>离线版</strong>文件在此浏览器中读取</div>
@@ -481,10 +489,13 @@
       <div class="page-heading">
         <span class="header-site-name" id="header-site-name" hidden></span>
         <h1 id="view-title">现场信息总览</h1>
-        <p id="view-description">查看当前导入记录中的全部事件。</p>
+        <p class="record-context">
+          <span id="record-mode" role="status">尚未导入黑匣子文件</span>
+          <span id="view-description" hidden></span>
+        </p>
       </div>
-      <div class="actions" id="record-actions" hidden>
-        <button type="button" class="button" id="open-demo">模拟样例</button>
+      <div class="actions" id="record-actions">
+        <button type="button" class="button" id="open-demo">加载模拟样例</button>
         <div class="import-control" id="import-control">
           <button type="button" class="button primary" id="open-import" aria-expanded="false" aria-controls="import-options"><span class="open-icon" aria-hidden="true"></span>导入记录</button>
           <div class="import-options" id="import-options" hidden>
@@ -496,10 +507,19 @@
         </div>
       </div>
     </header>
+    <p class="message" id="status" role="status" hidden></p>
+    <section class="card view-empty" id="record-empty" hidden aria-labelledby="record-empty-title">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2.5 18V6a2 2 0 0 1 2-2H9l3 3h7.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2Z"/>
+        <path d="M6 14h3l2-4 2.5 7 1.5-3h3"/>
+      </svg>
+      <h2 class="section-title" id="record-empty-title"></h2>
+      <p>点击「导入记录」，选择 ZIP、CSV 或解压后的文件夹。</p>
+    </section>
     <section class="card parameter-card" id="site-info" aria-labelledby="site-info-heading">
       <h2 class="section-title" id="site-info-heading">现场信息</h2>
       <div class="nameplate-fields">
-        <label class="nameplate-field"><span>现场名称</span><input type="text" id="site-name" name="siteName" value="xxx现场" autocomplete="off"></label>
+        <label class="nameplate-field"><span>现场名称</span><input type="text" id="site-name" name="siteName" placeholder="请输入现场名称" autocomplete="off"></label>
         <label class="nameplate-field"><span>负载类型</span><input type="text" name="loadType" autocomplete="off"></label>
       </div>
     </section>
@@ -539,7 +559,6 @@
         <section tabindex="0" aria-labelledby="unit-plate-title"><h3 id="unit-plate-title">单元铭牌</h3><div class="parameter-photos"></div></section>
       </div>
     </section>
-    <p class="message" id="status" role="status" hidden></p>
     <section class="card record-card" id="record-summary" aria-label="当前记录" hidden>
       <div class="metric"><small>当前记录</small><strong id="record-title"></strong><span class="badge" id="record-badge"></span></div>
       <div class="metric"><small id="coverage-label">记录覆盖</small><span id="coverage-start" class="clock"></span><br><span id="coverage-end" class="clock"></span></div>
@@ -653,16 +672,6 @@
       </div>
     </div>
     <section class="card" id="bbox-view" hidden aria-label="黑匣子波形"></section>
-    <section class="card channel-card" id="channels-view" hidden aria-labelledby="channels-heading">
-      <h2 class="section-title" id="channels-heading">通道预览</h2>
-      <p class="empty" id="no-channels" hidden>此记录没有可显示的通道。</p>
-      <div class="table-scroll" id="channel-table-wrap">
-        <table>
-          <thead><tr><th scope="col">通道</th><th scope="col">ID</th><th scope="col">单位</th><th scope="col">采样点</th><th scope="col">采样段</th></tr></thead>
-          <tbody id="channel-rows"></tbody>
-        </table>
-      </div>
-    </section>
     <section id="parameters-view" hidden aria-labelledby="view-title">
       <p class="message parameter-intro">复制照片后，点击对应类别的照片框，按 Ctrl+V（Mac 用 ⌘V）粘贴。也可点「添加照片」选择文件。照片和填写内容仅保留在此页面，刷新后需重新添加。</p>
       <div class="parameter-grid">
@@ -835,6 +844,7 @@
 <script src="nameplate-ocr.js"></script>
 <script src="software-versions.js"></script>
 <script src="hmi-parameters.js"></script>
+<script src="bbox-engineering.js"></script>
 <script src="bbox-scope.js"></script>
 <script src="bbox-measure.js"></script>
 <script src="bbox.js"></script>
@@ -1304,7 +1314,6 @@ const views = {
   log: { title: "日志信息", description: "点选两条日志，查看区间内的全部记录和相对时间。" },
   fiber: { title: "光纤信息", description: "按设备日期和单元查看光纤误码记录。" },
   bbox: { title: "黑匣子波形", description: "滚轮缩放横轴或纵轴，双击坐标轴复位。故障零点暂按第 301 点。" },
-  channels: { title: "通道预览", description: "查看当前导入记录的通道和采样信息。" },
   parameters: { title: "系统参数", description: "按类别添加现场照片，查阅设备信息与参数设置。" }
 };
 const loadLogInfo = setupLogInfo();
@@ -1333,7 +1342,7 @@ function clockLabel(record) {
 
 function setStatus(message, error = false) {
   const status = byId("status");
-  status.hidden = !message || state.view === "events";
+  status.hidden = !message;
   status.classList.toggle("error", error);
   status.textContent = message;
 }
@@ -1357,7 +1366,24 @@ function renderRecord(record, initialView) {
   state.view = null;
   state.saved = {};
   state.matches = [];
+  state.page = 0;
   state.manualFiberColumns = null;
+  timelineDrag = null;
+  suppressTimelineClick = false;
+  setStatus("");
+  updateHeaderSiteName();
+  if (!record) {
+    state.fiberEvents = [];
+    state.fiberChannels = [];
+    byId("query").value = "";
+    for (const id of ["event-rows", "fiber-column-options", "unit-filter", "day-filter"]) {
+      byId(id).replaceChildren();
+    }
+    loadLogInfo({ title: "", events: [] });
+    Bbox.mount(byId("bbox-view"), []);
+    switchView(initialView);
+    return;
+  }
   state.fiberEvents = record.events.filter(event => event.kind === "fiber");
   state.fiberChannels = record.channels.filter(channel => channel.id.startsWith("fiberinfo/"));
   const affectedUnits = new Set();
@@ -1392,13 +1418,14 @@ function renderRecord(record, initialView) {
   }));
   text("diagnostic-title", "读取诊断 · " + numberFormat.format(record.diagnostics.length) + " 条");
   byId("diagnostics").open = false;
-  renderChannels();
   loadLogInfo(record);
-  Bbox.mount(byId("bbox-view"), record.boxes ?? []);
+  Bbox.mount(byId("bbox-view"), record.boxes ?? [], {
+    simulated: record.simulated, separateFiles: record.separateFiles,
+    readParameters: () => BboxEngineering.readSystem(document)
+  });
   const startInFiber = record.optical && (record.simulated || state.fiberEvents.length === record.events.length);
   const logsOnly = !record.optical && record.events.length && record.events.every(event => event.kind === "log");
   switchView(initialView ?? (record.boxes?.length ? "bbox" : logsOnly ? "log" : startInFiber ? "fiber" : "events"));
-  setStatus("");
 }
 
 function switchView(view) {
@@ -1409,21 +1436,27 @@ function switchView(view) {
   state.view = view;
   state.chart = null;
   state.zoom = state.saved[view]?.zoom ?? null;
-  const fiber = view === "fiber";
+  const loaded = state.record !== null;
+  const fiber = loaded && view === "fiber";
   const parameters = view === "parameters";
-  show("bbox-view", view === "bbox");
-  const showRecord = view === "bbox" || fiber || view === "channels" || view === "log";
+  const analysis = !parameters && view !== "events";
+  const showRecord = loaded && analysis;
+  const simulated = state.record?.simulated;
+  show("record-empty", !loaded && analysis);
+  if (!loaded && analysis) text("record-empty-title", "导入记录后查看" + views[view].title);
+  show("bbox-view", loaded && view === "bbox");
   const hasEventsView = fiber && Boolean(state.record.optical);
   const fiberEmpty = fiber && !state.record.optical;
   show("site-info", view === "events");
   show("device-info", view === "events");
   show("motor-info", view === "events");
   show("additional-info", view === "events");
-  show("record-actions", showRecord);
-  show("record-summary", showRecord && view !== "log" && view !== "bbox");
-  show("log-view", view === "log");
+  byId("record-mode").dataset.mode = simulated ? "demo" : loaded ? "field" : "empty";
+  text("record-mode", simulated ? "模拟样例 · 仅供演示" : loaded ? "现场记录" : "尚未导入黑匣子文件");
+  text("open-demo", simulated ? "退出模拟样例" : "加载模拟样例");
+  show("record-summary", fiber);
+  show("log-view", loaded && view === "log");
   show("diagnostics", showRecord && state.record.diagnostics.length > 0);
-  show("status", view !== "events" && Boolean(byId("status").textContent));
   show("parameters-view", parameters);
   show("events-view", hasEventsView);
   show("fiber-empty", fiberEmpty);
@@ -1431,13 +1464,13 @@ function switchView(view) {
     text("fiber-empty-title", state.record.missingFiberInfo ? "未检测到fiberinfo文件，光纤质量良好" : "当前记录没有光纤信息");
     show("fiber-empty-help", !state.record.missingFiberInfo);
   }
-  show("channels-view", view === "channels");
   for (const name of Object.keys(views)) {
     if (view === name) byId("nav-" + name).setAttribute("aria-current", "page");
     else byId("nav-" + name).removeAttribute("aria-current");
   }
   text("view-title", views[view].title);
   text("view-description", views[view].description);
+  show("view-description", parameters || showRecord);
   show("day-filter", fiber);
   show("unit-filter", fiber);
   byId("fiber-columns").open = false;
@@ -1448,7 +1481,7 @@ function switchView(view) {
   if (hasEventsView) {
     byId("query").value = state.saved[view]?.query ?? "";
     applyFilters();
-  } else if (showRecord && view !== "log" && view !== "bbox") {
+  } else if (fiberEmpty) {
     renderSummary();
   }
 }
@@ -1883,17 +1916,6 @@ function renderDetails() {
   }));
 }
 
-function renderChannels() {
-  const tbody = byId("channel-rows");
-  tbody.replaceChildren();
-  for (const channel of state.record.channels) {
-    const row = tbody.insertRow();
-    for (const value of [channel.name, channel.id, channel.unit, numberFormat.format(channel.samples), numberFormat.format(channel.segments)]) addCell(row, value);
-  }
-  show("no-channels", !state.record.channels.length);
-  show("channel-table-wrap", state.record.channels.length > 0);
-}
-
 function chooseEvent(event, restoreFocus = false) {
   const index = state.matches.indexOf(event);
   if (index < 0) return;
@@ -2139,7 +2161,7 @@ function updateHeaderSiteName() {
   const headerName = byId("header-site-name");
   headerName.textContent = name;
   headerName.title = name;
-  headerName.hidden = !name;
+  headerName.hidden = !name || Boolean(state.record?.simulated);
 }
 
 async function openSelection(files, directory) {
@@ -2152,7 +2174,10 @@ async function openSelection(files, directory) {
   setStatus("正在读取 " + title + "…");
   try {
     let record;
-    if (directory || files.every(file => csvExtension.test(file.name))) record = await loadLocalCsv(files, title, directory);
+    if (directory || files.every(file => csvExtension.test(file.name))) {
+      record = await loadLocalCsv(files, title, directory);
+      record.separateFiles = !directory && files.length > 1;
+    }
     else if (isZip) record = await loadFieldFile(first);
     else if (files.length === 1 && /\.json$/i.test(first.name)) record = parseMock(await first.text());
     else throw new Error("请选择一个 ZIP、一个模拟 JSON，或一个及多个设备 CSV 文件。");
@@ -2170,7 +2195,15 @@ async function openSelection(files, directory) {
 
 byId("site-name").addEventListener("input", updateHeaderSiteName);
 updateHeaderSiteName();
-byId("open-demo").addEventListener("click", () => renderRecord(createDemo(), ["log","bbox"].includes(state.view) ? state.view : "fiber"));
+byId("open-demo").addEventListener("click", () => {
+  if (state.record?.simulated) {
+    renderRecord(null, state.view);
+    return;
+  }
+  if (state.record &&
+      !window.confirm("加载模拟样例将替换当前现场记录。是否继续？")) return;
+  renderRecord(createDemo(), ["log","bbox"].includes(state.view) ? state.view : "fiber");
+});
 function showImportOptions(visible) {
   show("import-options", visible);
   byId("open-import").setAttribute("aria-expanded", String(visible));
@@ -2278,7 +2311,7 @@ byId("timeline").addEventListener("keydown", event => {
 });
 if (window.ResizeObserver) new ResizeObserver(drawTimeline).observe(byId("timeline"));
 else window.addEventListener("resize", drawTimeline);
-renderRecord(createDemo(), "events");
+switchView("events");
 byId("startup-notice").hidden = true;
 </script>
 </body>
