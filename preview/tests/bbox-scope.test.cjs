@@ -4,6 +4,25 @@ const scope = require("../bbox-scope.js");
 const {readFileSync} = require("node:fs");
 const vm = require("node:vm");
 
+test("file picker shows only the first fault, including zero and unsigned subcodes", () => {
+  const record = {name:"SD2/bboxinfo/day/wave.csv", warning:"记录不完整", fault:[2,4,0,2,83,1322,1]};
+  assert.deepEqual(scope.recordInfo(record), {
+    path:"SD2/bboxinfo/day/", file:"wave.csv", incomplete:true, code:4, subcode:0
+  });
+  assert.deepEqual(scope.recordInfo({name:"day\\wave.csv",warning:"",fault:[1,0,65535,2]}), {
+    path:"day\\", file:"wave.csv", incomplete:false, code:0, subcode:65535
+  });
+  assert.equal(record.name,"SD2/bboxinfo/day/wave.csv");
+});
+
+test("zero fault count suppresses stale fault slots independently of waveform integrity", () => {
+  for (const warning of ["","记录不完整"]) {
+    assert.deepEqual(scope.recordInfo({name:"wave.csv",warning,fault:[0,4,1322,2]}), {
+      path:"", file:"wave.csv", incomplete:!!warning, code:null, subcode:null
+    });
+  }
+});
+
 test("start on fast channels only and never invent rows on partial records", () => {
   for (let n=1; n<=20; n++) {
     const state=scope.initial(n);

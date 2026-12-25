@@ -13,9 +13,7 @@
 #bbox-view .scope .bar{display:flex;align-items:center;background:#132e2a;color:#f7fffc;padding:0 15px;height:56px;gap:12px}
 #bbox-view .scope .logo{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:650;letter-spacing:.03em;white-space:nowrap}
 #bbox-view .scope .logo .ic{background:#68e5bc;stroke:#103d32;border-radius:7px;width:29px;height:29px;padding:4px;stroke-width:2.1}
-#bbox-view .scope .filename{min-width:0;margin-right:auto;display:flex;gap:8px;align-items:center;color:#deeee9;padding-left:15px;border-left:1px solid #44615b;font:13px/1.6 var(--mono)}
-#bbox-view .scope .filename span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#bbox-view .scope .filename .ic{color:#9dbcb5}
+#bbox-view .scope .filename{min-width:0;flex:1;padding-left:12px;border-left:1px solid #44615b}
 #bbox-view .scope .bar button{border-radius:6px;background:#24453e;border:1px solid #46655f;padding:7px 12px;font-weight:550}
 #bbox-view .scope .bar button:hover {filter:brightness(1.14)}
 #bbox-view .scope .desk {display:flex;position:relative;min-height:390px}
@@ -112,8 +110,7 @@
 }
 @container (max-width:640px){
  #bbox-view .scope .drawer{position:absolute;z-index:5;left:0;top:0;min-height:100%;box-shadow:5px 0 20px #0003}
- #bbox-view .scope .logo span,#bbox-view .scope .filename .ic,#bbox-view .scope .count{display:none}
- #bbox-view .scope .filename{border:0;padding:0;font-size:11px}
+ #bbox-view .scope .logo span,#bbox-view .scope .count{display:none}
  #bbox-view .scope .bar button{padding:6px;font-size:12px;gap:4px}
  #bbox-view .scope .foot{height:auto;min-height:41px;flex-wrap:wrap;gap:4px}
  #bbox-view .scope .foot button{min-height:40px;padding:0 10px}
@@ -131,7 +128,6 @@
 @container (max-width:420px){
  #bbox-view .scope .bar{flex-wrap:wrap;height:auto;padding:7px 9px}
  #bbox-view .scope .logo span{display:inline;font-size:13px}
- #bbox-view .scope .filename{order:4;width:100%;padding-left:1px}
  #bbox-view .scope .logo{margin-right:auto;gap:4px}
  #bbox-view .scope .logo .ic{width:22px;height:22px}
  #bbox-view .scope .bar button .ic{width:14px}
@@ -216,18 +212,115 @@
 
 /* Integration into the offline application's record view. */
 #bbox-view {font-size:14px; color:#193c38; border-radius:7px}
-#bbox-view .bb-warning {padding:10px 14px; background:#fff4e9; color:#923d12}
+#bbox-view .bb-announcement {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
 #bbox-view .bb-actions {display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px; padding:8px 12px}
 #bbox-view .bb-actions .button {margin-left:auto; min-height:30px; padding:5px 10px; font-size:13px}
 #bbox-view .bb-actions strong {color:#923d12}
 #bbox-view details {padding:10px 14px; border-top:1px solid var(--line)}
 #bbox-view summary {cursor:pointer}
+#bbox-view .scope .bb-warning {
+  --amber:#ffc256; padding:0; border:0; border-left:3px solid var(--amber);
+  border-bottom:1px solid #67502a; background:#352a17; color:#f6e4bf;
+}
+#bbox-view .bb-warning summary {
+  display:flex; align-items:center; gap:9px; padding:7px 13px 7px 10px;
+  min-height:38px; list-style:none; outline-offset:-3px;
+}
+#bbox-view .bb-warning summary::-webkit-details-marker {display:none}
+#bbox-view .bb-warning summary:focus-visible {outline-color:var(--amber)}
+#bbox-view .bb-warning .warning-icon {color:var(--amber); width:19px; height:19px}
+#bbox-view .bb-warning strong {color:var(--amber); font-size:14px; letter-spacing:.02em}
+#bbox-view .bb-warning .warning-count {border-left:1px solid #80643b; padding-left:13px; margin-left:4px}
+#bbox-view .bb-warning b {font:650 14px var(--mono); color:#fff0cf}
+#bbox-view .bb-warning .warning-toggle {
+  display:flex; align-items:center; margin-left:auto; gap:4px; color:var(--amber);
+  font-weight:600; white-space:nowrap;
+}
+#bbox-view .bb-warning summary:hover .warning-toggle {text-decoration:underline}
+#bbox-view .bb-warning:not([open]) .warning-toggle span:last-of-type,
+#bbox-view .bb-warning[open] .warning-toggle span:first-of-type {display:none}
+#bbox-view .bb-warning[open] .warning-toggle .ic {transform:rotate(180deg)}
+#bbox-view .bb-warning > div {padding:0 16px 11px 38px; line-height:1.7}
+@container (max-width:570px) {
+  #bbox-view .bb-warning summary {flex-wrap:wrap; gap:3px 7px}
+  #bbox-view .bb-warning .warning-count {order:1; flex-basis:100%; border:0; margin:0; padding-left:26px; font-size:12px}
+  #bbox-view .bb-warning > div {padding-left:36px}
+}
 #bbox-view .bb-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:1px;margin:10px 0}
 #bbox-view .bb-grid div {display:flex;justify-content:space-between;background:#f1f6f6;padding:8px}
-#bbox-view .scope .filename {flex:1}
-#bbox-view .scope .filename select {
-  color-scheme:dark; flex:1; min-width:0; max-width:100%; cursor:pointer; padding:4px 0;
-  background:#132e2a; color:#e1f3ed; border:0; text-overflow:ellipsis
+/* Record picker. Keep the two numeric columns visible even when paths are long. */
+#bbox-view .scope .record-picker {
+  --mint:#73e4bf; --columns:19px minmax(0,1fr) 86px 70px 18px;
+  position:relative; color:#eefbf7;
+}
+#bbox-view .scope .bar .record-trigger {
+  width:100%; min-height:32px; padding:4px 7px; gap:8px; text-align:left;
+  background:transparent; border:0; color:inherit; font-weight:400;
+}
+#bbox-view .scope .record-trigger:is(:hover,[aria-expanded=true]) {
+  background:#24483f; box-shadow:inset 0 0 0 1px #568778; filter:none;
+}
+#bbox-view .scope .record-trigger[aria-expanded=true] > .ic {transform:rotate(180deg)}
+#bbox-view .scope .record-status, #bbox-view .scope .record-option > .ic:first-child {color:#96b4ac}
+#bbox-view .scope .record-picker .ic.warning-icon:first-child {color:#ffc256}
+#bbox-view .scope .record-file, #bbox-view .scope .record-path {
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:13px/1.5 var(--mono);
+}
+#bbox-view .scope .record-trigger .record-file {margin-right:auto}
+#bbox-view .scope .record-fault {
+  display:flex; align-items:center; gap:6px; color:#c1d8d2; font-size:12px;
+  border-left:1px solid #50796e; padding-left:10px;
+}
+#bbox-view .scope .record-fault b {font:650 13px var(--mono); color:var(--mint)}
+#bbox-view .scope .record-fault b:first-child {margin-right:5px}
+#bbox-view .scope .record-menu {
+  position:absolute; left:0; top:calc(100% + 4px); z-index:10;
+  width:max(100%,min(670px,100cqw - 218px)); max-height:min(375px,55vh);
+  overflow-y:auto; overscroll-behavior:contain; scroll-padding-top:33px; color-scheme:dark;
+  background:#112622; border:1px solid #41615a; border-radius:6px; box-shadow:0 12px 26px #0009;
+}
+#bbox-view .scope :is(.record-columns,.record-option) {
+  display:grid; align-items:center; grid-template-columns:var(--columns); column-gap:8px; padding:0 11px;
+}
+#bbox-view .scope .record-columns {
+  position:sticky; top:0; z-index:1; height:33px; background:#19352f;
+  font-size:12px; font-weight:500; color:#abc6c1;
+}
+#bbox-view .scope .record-option {
+  min-height:42px; border-top:1px solid #263e3a; cursor:pointer; color:#eff7f4;
+}
+#bbox-view .scope .record-option:hover {background:#233e39}
+#bbox-view .scope .record-option:focus-visible {outline:2px solid var(--mint); outline-offset:-2px}
+#bbox-view .scope .record-option[aria-selected=true] {box-shadow:inset 3px 0 var(--mint); background:#1a4940}
+#bbox-view .scope .record-option > .ic:last-child {color:var(--mint); stroke-width:2.4}
+#bbox-view .scope .record-option[aria-selected=false] > .ic:last-child {visibility:hidden}
+#bbox-view .scope .record-name {display:flex; align-items:center; min-width:0}
+#bbox-view .scope .record-path {color:#94b4ac; flex:0 10 auto}
+#bbox-view .scope .record-name .record-file {flex:none; max-width:100%}
+#bbox-view .scope .record-columns span:nth-child(n+3) {text-align:right}
+#bbox-view .scope .record-option b {text-align:right; font:600 14px var(--mono)}
+#bbox-view .scope .record-option[aria-selected=true] b {color:var(--mint)}
+@container (max-width:860px) {
+  #bbox-view .scope .bar {height:auto; flex-wrap:wrap; padding-block:6px; row-gap:4px}
+  #bbox-view .scope .bar .logo {margin-right:auto}
+  #bbox-view .scope .filename {order:4; flex-basis:100%; padding:0; border:0}
+  #bbox-view .scope .record-menu {width:100%}
+}
+@container (max-width:630px) {
+  #bbox-view .scope .record-picker {--columns:17px minmax(0,1fr) 68px 46px 16px}
+  #bbox-view .scope :is(.record-columns,.record-option) {column-gap:6px; padding:0 7px}
+  #bbox-view .scope .record-path {display:none}
+  #bbox-view .scope .record-file {font-size:12px}
+}
+@container (max-width:420px) {
+  #bbox-view .scope .record-picker {--columns:16px minmax(0,1fr) 62px 40px 14px}
+  #bbox-view .scope .bar .record-trigger {display:grid; grid-template-columns:16px minmax(0,1fr) 16px; gap:3px 6px}
+  #bbox-view .scope .record-trigger > .ic {grid-row:1/3; grid-column:3}
+  #bbox-view .scope .record-trigger .record-file {margin:0}
+  #bbox-view .scope .record-fault {grid-row:2; grid-column:2; padding:0; border:0}
+  #bbox-view .scope :is(.record-columns,.record-option) {column-gap:3px; padding:0 5px}
+  #bbox-view .scope .record-option b {font-size:12px}
+  #bbox-view .scope .record-name .record-file {white-space:normal; overflow-wrap:anywhere; font-size:11px}
 }
 #bbox-view .scope .drawer {overflow-y:auto; max-height:max(390px,100dvh - 225px)}
 #bbox-view .scope .config {overflow-x:auto}
@@ -239,9 +332,6 @@
 #bbox-view .scope .plot {touch-action:pan-y}
 #bbox-view .scope .key button {cursor:pointer}
 #bbox-view .scope .plot .y {font-variant-numeric:tabular-nums}
-@container (max-width:420px) {
-  #bbox-view .scope .filename {flex-basis:100%}
-}
 
 @media (min-width: 941px) {
   main:has(#bbox-view:not([hidden])) {padding:16px clamp(16px,2vw,32px) 24px;max-width:none}
@@ -350,10 +440,8 @@
  #bbox-view .scope .measure-grid :is(th,td){padding:0 7px;font-size:12px}
 }
 @container (max-width:540px){
- #bbox-view .scope .bar{height:auto;flex-wrap:wrap;padding-block:6px;gap:6px}
- #bbox-view .scope .bar .filename{order:4;flex-basis:100%}
+ #bbox-view .scope .bar{gap:6px}
  #bbox-view .scope .bar button{padding:5px 6px}
- #bbox-view .scope .bar .logo{margin-right:auto}
  #bbox-view .scope .logo span{display:none}
  #bbox-view .scope .measure-grid :is(th,td):first-child{min-width:110px}
 }

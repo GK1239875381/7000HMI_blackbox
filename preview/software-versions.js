@@ -52,7 +52,8 @@ function prepareSoftwareVersionPhoto(image, enhance = false) {
   const y = screenFound ? Math.max(0, top - 10) : 0;
   canvas.width = (screenFound ? Math.min(width, right + 9) : width) - x;
   canvas.height = (screenFound ? Math.min(height, bottom + 10) : height) - y;
-  const context = canvas.getContext("2d");
+  // Keep grayscale sampling on the same readback path as the source canvas.
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   context.filter = enhance ? "grayscale(1) contrast(1.65)" : "grayscale(1)";
   context.drawImage(source, -x, -y);
   return new Promise((resolve, reject) => {
@@ -124,7 +125,7 @@ async function retrySoftwareVersionCells(photo, entries, signal) {
   const rowHeight = 80;
   canvas.width = 220;
   canvas.height = entries.length * rowHeight + 10;
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   context.fillStyle = "#fff";
   context.fillRect(0, 0, canvas.width, canvas.height);
   entries.forEach(([, word], index) => {

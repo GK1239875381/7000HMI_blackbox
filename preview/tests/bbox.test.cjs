@@ -40,6 +40,19 @@ test("bbox and device logs coexist without assigning waveform time to events",as
   assert.equal(record.events.length,1);
   assert.equal(record.events[0].kind,"log");
 });
+test("mixed imports keep incomplete warnings tied to individual waveform files", async () => {
+  const partial = n => raw.split("\r\n").slice(0, n+2).join("\n");
+  const result = await ctx.loadLocalCsv([
+    file("a.csv",partial(9)), file("b.csv"), file("c.csv",partial(3)), file("d.csv",partial(0))
+  ],"mixed",false);
+  const records = new Map(result.boxes.map(b => [b.name,b]));
+  assert.equal(records.size,3);
+  assert.match(records.get("a.csv").warning,/9\/20/);
+  assert.equal(records.get("b.csv").warning,"");
+  assert.match(records.get("c.csv").warning,/3\/20/);
+  assert.equal(result.diagnostics.length,3);
+  assert.ok(result.diagnostics.some(text => text.includes("d.csv")));
+});
 test("partial waveform files warn without inventing missing channels", async () => {
   for (const size of [1,6,14,19]) {
     const text = raw.split("\r\n").slice(0,2+size).join("\n");

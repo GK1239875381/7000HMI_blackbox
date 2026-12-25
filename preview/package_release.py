@@ -33,7 +33,7 @@ def package():
     guide = guide.replace("\n", f" · {APP_VERSION}\n", 1)
     guide = guide.replace("[日志信息交接说明](preview/LOG_INFO_HANDOFF.md)", "同目录的《日志信息交接说明.md》")
     guide = guide.replace("[黑匣子数据处理交接说明](preview/BBOX_HANDOFF.md)", "同目录的《黑匣子数据处理交接说明.md》")
-    guide = re.sub(r"^1\. .*7000HmiBlackBox-offline\.zip.*$",
+    guide = re.sub(r"^1\. .*7000HmiBlackBox[^\s)]*?-offline\.zip.*$",
                    f"1. 找到已下载的 {ZIP_NAME}。", guide, count=1, flags=re.M)
     guide = guide.replace("7000HmiBlackBox_win.html", HTML_NAME)
     guide = re.sub(r'[*#`]', '', guide).replace("\n", "\r\n")

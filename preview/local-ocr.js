@@ -134,6 +134,13 @@ function paddleOcrWorker() {
       ort.env.wasm.initTimeout = 20000;
       const engine = await ocr.init({
         ort, ortOption: { executionProviders: ["wasm"] },
+        // The detector resizes the page and the recognizer resamples each box.
+        // Set the readback hint on the first 2D context request, as on the page.
+        canvas(width, height) {
+          const canvas = new OffscreenCanvas(width, height);
+          canvas.getContext("2d", { willReadFrequently: true });
+          return canvas;
+        },
         det: { input: det.buffer, ratio: Math.min(1, 960 / Math.max(image.width, image.height)) },
         rec: { input: rec.buffer, decodeDic: assets.keys, optimize: { space: false } }
       });
@@ -164,7 +171,7 @@ async function detectPhotoText(image, signal) {
       const scale = Math.min(1, 2300 / Math.max(bitmap.width, bitmap.height));
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      const context = canvas.getContext("2d");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       pixels = context.getImageData(0, 0, canvas.width, canvas.height);
     } finally {

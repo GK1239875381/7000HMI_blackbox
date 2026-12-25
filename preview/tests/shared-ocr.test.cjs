@@ -87,6 +87,161 @@ test("perspective fitting uses each column's pitch and keeps gaps for obscured c
   assert.equal(locateParameterGrid([...lines, word("F1-22", 80, 305)]), null);
 });
 
+function label(text, x, y, confidence = 98) {
+  return { ...word(text, x - 14, y - 8, confidence), scores: Array.from(text, () => confidence / 100) };
+}
+
+test("native reads need a unique numeric token aligned with a reliable code on the same row", () => {
+  const { nativeParameterValues } = loadReaders();
+  const anchors = [label("FF-39", 174, 196), label("FF-40", 174, 234), label("FF-41", 174, 272)];
+  anchors[6] = label("FF-45", 454, 200);
+  const grid = { anchors, left: { x: 174, dy: 38 }, right: { x: 454, dy: 38 } };
+  const lines = [label("−0.083", 246, 197), label("96", 398, 198),
+    label("0.047", 243, 234, 89), label("150", 235, 253), label("0", 509, 200)];
+  const read = extra => Object.fromEntries(nativeParameterValues([...lines, ...extra], grid, "FF"));
+  assert.deepEqual(read([]), { "FF-39": "-0.083", "FF-45": "0" });
+  assert.deepEqual(read([label("-", 215, 197)]), { "FF-45": "0" });
+  assert.equal(nativeParameterValues(lines, grid, "F1").size, 0);
+});
+
+test("a disputed number needs an exact reference and two corroborating supplemental reads", () => {
+  const { confirmedParameterValue: decide } = loadReaders();
+  assert.equal(decide("0.083", "-0.083", "-0.083", 2), "-0.083");
+  assert.equal(decide("52.0", "420", "52.0", 2), "52.0");
+  assert.equal(decide("52.0", "420", "52.0", 1), "");
+  assert.equal(decide("52.0", "420", undefined, 3), "");
+  assert.equal(decide("52.0", "420", "52.00", 3), "");
+  assert.equal(decide("3F", "3E", "3F", 2), "");
+  assert.equal(decide("", "0", "0"), "0");
+});
+
+test("neither a supported reading nor a majority may erase a sign or shift a decimal", () => {
+  const { confirmedParameterValue: decide } = loadReaders();
+  assert.equal(decide("0.083", "-0.083", "0.083", 3), "");
+  assert.equal(decide("0.083", "0.083", "-0.083", 3), "");
+  assert.equal(decide("-5", "+5", "-5", 2), "");
+  assert.equal(decide("1000", "100.0", "1000", 2), "");
+  assert.equal(decide("5.20", "52.0", "5.20", 3), "");
+  assert.equal(decide("0.000", "0.000", "0.000"), "0.000");
+});
+
+test("cross-checking follows the same code and slot, never a neighboring value", () => {
+  const { reconcileParameterRows: merge } = loadReaders();
+  const row = (slot, code, value) => ({ slot, code, value, unit: "", candidates: [], support: 2 });
+  const primary = [row(2, "FF-17", "52.0")];
+  const secondary = [row(2, "FF-17", "420")];
+  assert.equal(merge(primary, secondary, "FF", new Map([["FF-17", "52.0"]]))[0].value, "52.0");
+  assert.equal(merge(primary, secondary, "FF", new Map([["FF-20", "52.0"]]))[0].value, "");
+  assert.equal(merge(primary, [row(2, "FF-20", "52.0")], "FF", new Map([["FF-17", "52.0"]])).length, 0);
+});
+
+test("a unit needs agreement from two masks and a candidate or an unambiguous confirmed peer", () => {
+  const ctx = loadReaders();
+  ctx.chooseFactoryGlyph = (_, [s]) => s.text;
+  ctx.factoryShapeDistance = (a, b) => a.kind === b.kind ? 0.18 : 0.7;
+  const pct = { text: "%", kind: 1 }, deg = { text: "°C", kind: 2 };
+  const peer = { unit: "°C", shapes: [deg, deg] };
+  const pick = ctx.confirmUnitShape;
+  assert.equal(pick([pct, pct], "%", []), "%");
+  assert.equal(pick([deg, deg], "", [peer]), "°C");
+  assert.equal(pick([pct, pct], "", [peer]), "");
+  assert.equal(pick([pct, deg], "%", []), "");
+  assert.equal(pick([deg, deg], "%", [peer]), "");
+  assert.equal(pick([deg, deg], "", [peer, { ...peer, unit: "Ω" }]), "");
+  assert.equal(pick([null, null], "%", [peer]), "");
+  assert.equal(pick([], "", []), "");
+});
+
+test("a grayscale detection failure retains the old path, and cancellation stops before fallback", async () => {
+  const ctx = loadReaders();
+  const image = { naturalWidth: 880, naturalHeight: 670 };
+  const full = Array.from({ length: 12 }, (_, i) => ({ code: "FF-" + (i + 10), value: "0" }));
+  let calls = 0;
+  ctx.prepareSoftwareVersionPhoto = () => ({});
+  ctx.readPhotoWithOcr = async () => { throw Error("no primary"); };
+  ctx.readParameterTable = async () => { calls++; return full; };
+  assert.equal((await ctx.readHmiParameterPhoto(image, new AbortController().signal, "FF")).length, 12);
+  const cancel = new AbortController();
+  cancel.abort();
+  await assert.rejects(ctx.readHmiParameterPhoto(image, cancel.signal, "FF"), { name: "AbortError" });
+  assert.equal(calls, 1);
+});
+
+const headings = [label("功能码", 88, 127.5), label("设定值", 210, 126.5),
+  label("功能码", 578.5, 122.5), label("设定值", 700.5, 120)];
+const pair = [label("F1-36", 83, 180.5), label("F1-37", 80.5, 246.5)];
+
+test("short last page uses the two visible codes and both headers without assuming six visible rows", () => {
+  const ctx = loadReaders();
+  const lines = [...headings, ...pair, label("5.0", 192.5, 179.5), label("%", 479, 176)].reverse();
+  assert.equal(ctx.locateParameterGrid(lines), null);
+  const grid = ctx.locateSparseParameterGrid(lines, "F1");
+  assert.equal(grid.left.dy, 66);
+  assert.equal(grid.left.dx, -2.5);
+  assert.equal(grid.right.x, 573.5);
+  assert.equal(grid.right.y, 175.5);
+  assert.deepEqual(Array.from(grid.anchors, line => line.text), ["F1-36", "F1-37"]);
+  const corrected = ctx.parseDetectedParameterRows([
+    label("F1-36", 98, 117), label("5.0", 275, 117), label("%", 680, 117),
+    label("F1-37", 98, 216), label("0", 258, 216)
+  ], { height: 800 }, "F1", grid);
+  const rows = ctx.selectParameterPage([], corrected, grid);
+  assert.deepEqual(Array.from(rows, row => [row.code, row.value, row.unit]), [["F1-36", "5.0", "%"], ["F1-37", "0", ""]]);
+  assert.equal(ctx.describeParameterPhoto(rows), "功能码 2 · 设定值 2 · 单位 1 · 待核对 0 行");
+});
+
+test("single-panel crops keep skipped rows, mixed codes and right-column positions", () => {
+  const { locateSparseParameterGrid: locate } = loadReaders();
+  const single = locate([...headings.slice(0, 2), label("FF-59", 83, 180.5), label("FF-61", 78, 312.5)], "FF");
+  assert.equal(single.left.dy, 66);
+  assert.equal(single.anchors[1], undefined);
+  assert.equal(single.anchors[2].text, "FF-61");
+  const right = locate([...headings, label("A0-05", 573, 175), label("FD-00", 571, 241)], "changed");
+  assert.equal(right.anchors[0], undefined);
+  assert.equal(right.anchors[6].text, "A0-05");
+  assert.equal(right.anchors[7].text, "FD-00");
+  assert.equal(right.right.dy, 66);
+});
+
+test("sparse fitting rejects uncertain codes, missing headings, wrong groups and inconsistent geometry", () => {
+  const { locateSparseParameterGrid: locate } = loadReaders();
+  assert.equal(locate([...headings, ...pair], "FF"), null);
+  assert.equal(locate([...headings, pair[0]], "F1"), null);
+  assert.equal(locate([...headings, pair[0], { ...pair[1], confidence: 79 }], "F1"), null);
+  assert.equal(locate([...headings, pair[0], { ...pair[1], text: "F1-36" }], "F1"), null);
+  assert.equal(locate(pair, "F1"), null);
+  assert.equal(locate([headings[0], headings[2], ...pair], "F1"), null);
+  assert.equal(locate([...headings, pair[0], label("F1-37", 85, 207)], "F1"), null);
+  assert.equal(locate([...headings, pair[0], label("F1-37", 220, 245)], "F1"), null);
+  assert.equal(locate([...headings, pair[0], label("F1-37", 570, 175)], "F1"), null);
+});
+
+test("a six-plus-two last page can use the longer column while a dense page keeps the original fit", () => {
+  const ctx = loadReaders();
+  const left = Array.from({ length: 6 }, (_, i) => label("FF-" + (20 + i), 83 - i, 180.5 + 66 * i));
+  const right = Array.from({ length: 3 }, (_, i) => label("FF-" + (26 + i), 573.5 - i, 175.5 + 66 * i));
+  const page = [...headings, ...left, ...right.slice(0, 2)];
+  assert.equal(ctx.locateParameterGrid(page), null);
+  assert.equal(ctx.locateSparseParameterGrid(page, "FF").anchors[7].text, "FF-27");
+  const dense = [...page, right[2]];
+  assert.equal(ctx.locateParameterGrid(dense).right.dy, 66);
+  assert.equal(ctx.locateSparseParameterGrid(dense, "FF"), null);
+});
+
+test("a projected column cannot introduce extra rows, erase a known code or silently resolve a disagreement", () => {
+  const ctx = loadReaders();
+  const grid = ctx.locateSparseParameterGrid([...headings, ...pair], "F1");
+  const row = (slot, code, value) => ({ slot, code, value, unit: "", candidates: [] });
+  const reads = [row(0, "F1-36", "5.0"), row(1, "F1-37", "0"), row(2, "F1-38", "1"), row(6, "F1-42", "8")];
+  const select = (first, corrected = reads) => ctx.selectParameterPage(first, corrected, grid);
+  assert.equal(select([]).length, 2);
+  assert.equal(select([], [row(1, "F1-36", "2")]).length, 0);
+  const first = [row(0, "F1-35", "1")];
+  assert.equal(select(first), first);
+  assert.equal(select([row(3, "F1-36", "50")])[0].value, "");
+  assert.equal(select([row(3, "F1-36", "5.0")])[1].value, "0");
+});
+
 test("only a matching raw code can confirm a weak letter or separator on the rectified page", () => {
   const { parseDetectedParameterRows } = loadReaders();
   const label = { ...word("FO:02", 80, 108, 45), scores: [0.99, 0.45, 0.51, 0.99, 0.99] };
@@ -111,7 +266,20 @@ test("an incomplete crop cannot move a reading to a different code when the grid
   assert.equal(selectParameterPage(corrected, first), corrected);
   assert.equal(selectParameterPage([{ ...first[0], value: "3830" }], corrected)[0].value, "");
   const partial = [{ code: null, value: "62", unit: "" }, { code: "F8-96", value: "0.00", unit: "Hz" }];
-  assert.equal(describeParameterPhoto(partial), "功能码 1 · 设定值 2 · 单位 1 · 待核对");
+  assert.equal(describeParameterPhoto(partial), "功能码 1 · 设定值 2 · 单位 1 · 待核对 1 行");
+});
+
+test("photo review counts each affected row once, including unclear units and duplicate codes", () => {
+  const { describeParameterPhoto } = loadReaders();
+  const rows = [
+    { code: "FF-03", value: "0", unit: "" },
+    { code: "FF-04", value: "", unit: "", unitNeedsReview: true },
+    { code: "FF-05", value: "100.0", unit: "", unitNeedsReview: true },
+    { code: "FF-06", value: "", unit: "%" }
+  ];
+  assert.equal(describeParameterPhoto(rows), "功能码 4 · 设定值 2 · 单位 1 · 待核对 3 行");
+  assert.equal(describeParameterPhoto([rows[0], rows[0]]), "功能码 2 · 设定值 2 · 单位 0 · 待核对 1 行");
+  assert.equal(describeParameterPhoto([]), "未识别到功能码 · 可重试");
 });
 
 test("disagreeing parameter codes or values cannot transfer readings between identifiers", () => {

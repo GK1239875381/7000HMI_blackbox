@@ -84,6 +84,7 @@ const BboxScope = (() => {
   }
 
   const paths={
+   check:"m4 12 5 5L20 6",
    wave:"M2 12h5l3-9 4 18 3-9h5", file:"M14 2H5v20h14V7z M14 2v6h5 M8 12h8 M8 16h8",
    fit:"M8 3H3v5 M16 3h5v5 M3 16v5h5 M16 21h5v-5 M6 12h3l2-5 3 10 2-5h2",
    measure:"M5 3v18M19 3v18M3 3h4m10 0h4M3 21h4m10 0h4M7.5 12h9m-6-3-3 3 3 3m3-6 3 3-3 3",
@@ -94,10 +95,140 @@ const BboxScope = (() => {
    pin:"M9 4h12v3h-2l-3 6 1 3-1 1-9-9 1-1 3 1 4-2 M11 13l-8 8"
   };
   const icon=k=>'<svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
+  const warningIcon = `<svg class="ic warning-icon" aria-hidden="true" viewBox="0 0 24 24">
+    <path fill="currentColor" stroke="none" d="M10.2 3.9a2.1 2.1 0 0 1 3.6 0l9 15.2a2 2 0 0 1-1.8 3H3a2 2 0 0 1-1.8-3Z"/>
+    <path d="M12 9v5m0 3.3v.1" stroke="#352a17" stroke-width="2.4"/>
+  </svg>`;
+
+  function recordInfo({name, fault, warning}) {
+    const start = Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1;
+    const [count, code, subcode] = fault;
+    return {
+      path:name.slice(0,start), file:name.slice(start), incomplete:!!warning,
+      code:count ? code : null, subcode:count ? subcode : null
+    };
+  }
+
+  function recordPicker(records, onSelect) {
+    const element = document.createElement("div");
+    element.className = "record-picker";
+    element.innerHTML = `
+      <button type="button" class="record-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="bbox-records">
+        <span class="record-status"></span><span class="record-file"></span>
+        <span class="record-fault"></span>${icon("down")}
+      </button>
+      <div class="record-menu" tabindex="-1" hidden>
+        <div class="record-columns" aria-hidden="true"><span></span><span>波形文件</span><span>故障1代码</span><span>子码1</span></div>
+        <div id="bbox-records" role="listbox" aria-label="黑匣子记录"></div>
+      </div>`;
+    const trigger = element.querySelector("button");
+    const menu = element.querySelector(".record-menu");
+    const list = element.querySelector('[role="listbox"]');
+    const info = records.map(recordInfo);
+    let selected = 0;
+    const rows = info.map(({path,file,incomplete,code,subcode},i) => {
+      const row = document.createElement("div");
+      row.className = "record-option";
+      row.tabIndex = -1;
+      row.setAttribute("role","option");
+      row.setAttribute("aria-selected",String(i===selected));
+      row.title = records[i].name;
+      const faultText = code===null ? "无故障" : `故障1代码 ${code}，子码 ${subcode}`;
+      row.setAttribute("aria-label",(incomplete?"记录不完整，":"")+row.title+"，"+faultText);
+      row.innerHTML = `${incomplete ? warningIcon : icon("file")}
+        <span class="record-name"><span class="record-path"></span><span class="record-file"></span></span>
+        <b>${code ?? "—"}</b><b>${subcode ?? "—"}</b>${icon("check")}`;
+      row.querySelector(".record-path").textContent = path;
+      row.querySelector(".record-file").textContent = file;
+      row.onclick = () => choose(i);
+      list.append(row);
+      return row;
+    });
+    function update() {
+      const {file,incomplete,code,subcode} = info[selected];
+      trigger.title = records[selected].name;
+      trigger.setAttribute("aria-label","切换黑匣子记录，"+rows[selected].getAttribute("aria-label"));
+      trigger.querySelector(".record-status").innerHTML = incomplete ? warningIcon : icon("file");
+      trigger.querySelector(".record-file").textContent = file;
+      trigger.querySelector(".record-fault").innerHTML = code===null ? "无故障" :
+        `故障1 <b>${code}</b> 子码 <b>${subcode}</b>`;
+    }
+    function dismissOutside(event) {
+      if (!element.contains(event.target)) toggle(false);
+    }
+    function toggle(open) {
+      if (open===!menu.hidden) return;
+      menu.hidden = !open;
+      trigger.setAttribute("aria-expanded",String(open));
+      if (open) {
+        document.addEventListener("pointerdown",dismissOutside,true);
+        rows[selected].focus();
+      } else {
+        document.removeEventListener("pointerdown",dismissOutside,true);
+      }
+    }
+    function choose(i) {
+      toggle(false);
+      if (i!==selected) {
+        rows[selected].setAttribute("aria-selected","false");
+        selected = i;
+        rows[i].setAttribute("aria-selected","true");
+        update();
+        onSelect();
+      }
+      trigger.focus({preventScroll:true});
+    }
+    // Keep focus inside the picker until the trigger click has toggled the list.
+    trigger.onmousedown = e => e.preventDefault();
+    trigger.onclick = () => menu.hidden ? toggle(true) : choose(selected);
+    element.onfocusout = e => {
+      if (!element.contains(e.relatedTarget)) toggle(false);
+    };
+    element.onkeydown = e => {
+      if (menu.hidden) {
+        if (e.key==="ArrowDown" || e.key==="ArrowUp") {
+          e.preventDefault();
+          toggle(true);
+        }
+        return;
+      }
+      if (e.key==="Tab") { choose(selected); return; }
+      const i = e.target===menu ? selected : rows.indexOf(e.target);
+      if (i<0) return;
+      const last = rows.length-1;
+      if (e.key==="Escape") choose(selected);
+      else if (e.key==="Enter" || e.key===" ") choose(i);
+      else if (e.key==="ArrowDown") rows[Math.min(i+1,last)].focus();
+      else if (e.key==="ArrowUp") rows[Math.max(i-1,0)].focus();
+      else if (e.key==="Home") rows[0].focus();
+      else if (e.key==="End") rows[last].focus();
+      else return;
+      e.preventDefault();
+    };
+    update();
+    return {element, get record() { return records[selected]; }, close:() => toggle(false)};
+  }
+
+  function recordWarning(record, total) {
+    if (!record.warning) return null;
+    const notice = document.createElement("details");
+    notice.className = "bb-warning";
+    notice.innerHTML = `
+      <summary>
+        ${warningIcon}
+        <strong>当前波形记录不完整</strong>
+        <span class="warning-count">仅读到 <b>${record.waves.length} / ${total}</b> 行波形，通道名按顺序推定</span>
+        <span class="warning-toggle"><span>查看诊断</span><span>收起诊断</span>${icon("down")}</span>
+      </summary>
+      <div>无法确认缺失的是哪些行。通道名按从首通道连续写入的顺序推定，请对照原始记录核实。缺失数据未补零。</div>`;
+    return notice;
+  }
   const palette=["#52bfff","#ff9960","#55dc96","#e299ff","#fcd064","#ff7399","#ff7080","#69ee93","#779aff","#fbd365","#ca91ff","#4adbdc","#ffd15f","#61b5ff","#ee9ac7","#e4cd79","#70e1bf","#c5afef","#ff885f","#8fceff"];
 
   function mount(root, record, names, pick, session) {
     const all = range(record.waves.length);
+    // Reuse the disclosure across plot redraws, but start collapsed for each new file.
+    const warning = recordWarning(record, names.length);
     const st = initial(all.length);
     const app = document.createElement("div");
     app.className = "scope";
@@ -164,7 +295,7 @@ const BboxScope = (() => {
       app.classList.toggle("measuring",measuring);
       const conf=st.panel==="config",side=st.panel==="side";
       const legend=i=>'<div class="key"'+color(i)+'>'+check(true,'data-channel="'+i+'"',"显示"+names[i])+btn("key"+i,names[i]+'<b data-val="'+i+'"></b>'+badge(i),names[i]+'，第'+st.group[i]+'组，切换纵轴','aria-pressed="'+(st.focus===i)+'"')+'</div>';
-      app.innerHTML='<div class="bar"><div class="logo">'+icon("wave")+'<span>7000 HMI 示波器</span></div><div class="filename">'+icon("file")+'</div>'+btn("fit",icon("fit")+"自适应","自适应",'aria-pressed="'+!st.tiled+'"')+btn("tile",icon("tile")+"平铺","平铺",'aria-pressed="'+st.tiled+'"')+
+      app.innerHTML='<div class="bar"><div class="logo">'+icon("wave")+'<span>7000 HMI 示波器</span></div><div class="filename"></div>'+btn("fit",icon("fit")+"自适应","自适应",'aria-pressed="'+!st.tiled+'"')+btn("tile",icon("tile")+"平铺","平铺",'aria-pressed="'+st.tiled+'"')+
         btn("measure",icon("measure")+"游标","游标",'aria-pressed="'+measuring+'"'+(st.sel.length?"":" disabled"))+'</div>'+
         '<div class="desk">'+(side?drawer():'<div class="channel-rail">'+btn("side",icon("list")+'<span>通道选择</span>'+icon("right"),"通道选择")+'</div>')+
         '<div class="monitor"><div class="bank">'+(st.sel.length?
@@ -174,6 +305,7 @@ const BboxScope = (() => {
         '</div><div class="ruler"></div><div class="navline"><span>点号</span><div class="overview"></div></div><div class="floating" hidden></div></div></div>'+
         '<div class="foot">'+btn("config",icon("tune")+"通道配置"+icon(conf?"down":"up"),"通道配置")+btn("params","基值信息","基值信息")+'<span class="count">'+st.sel.length+' 通道　'+groups.size+' 组</span><span class="rates">快环 0.2 ms/点　 慢环 2 ms/点</span><span class="point">'+(measuring?'':'相对时间　<strong></strong> ms')+'</span></div>'+(conf?config():"");
       q(".filename").append(pick);
+      if (warning) q(".bar").after(warning);
       if(conf)q(".config").scrollLeft=configX;
       if (side) q(".drawer").scrollTop = drawerScroll;
       q(".floating").classList.toggle("dense",st.sel.length>16);
@@ -494,6 +626,6 @@ const BboxScope = (() => {
     return () => obs.disconnect();
   }
 
-  return {mount, initial, step, timeAt, sampleAt, pointNumber, pointRulers, extent, overlap, timeWindow, amplitudeWindow, canvasScales, displayValue};
+  return {mount, recordInfo, recordPicker, initial, step, timeAt, sampleAt, pointNumber, pointRulers, extent, overlap, timeWindow, amplitudeWindow, canvasScales, displayValue};
 })();
 if (typeof module !== "undefined") module.exports = BboxScope;

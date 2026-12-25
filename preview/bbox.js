@@ -74,7 +74,7 @@ const Bbox = (() => {
       return;
     }
     root.innerHTML = `
-      <div class="bb-warning" role="alert" hidden></div>
+      <div class="bb-announcement" role="alert"></div>
       <div class="bb-body"></div>
       <div class="bb-actions">
         <strong></strong>
@@ -84,37 +84,34 @@ const Bbox = (() => {
       <details><summary>多级故障信息（26 项）</summary><div class="bb-grid"></div></details>
       <details><summary>黑匣子配置数据（40 项）</summary><div class="bb-grid"></div></details>`;
     const session = BboxEngineering.createSession(options);
-    const pick = document.createElement("select");
-    pick.setAttribute("aria-label","黑匣子记录");
-    records.forEach((record,i) => pick.add(new Option(record.name, i)));
-    const warning = root.querySelector(".bb-warning");
+    const pick = BboxScope.recordPicker(records, draw);
+    let disposeScope;
+    disposers.set(root, () => {
+      pick.close();
+      disposeScope?.();
+    });
     const [faultGrid, configGrid] = root.querySelectorAll(".bb-grid");
 
     function draw() {
-      const record = records[pick.selectedIndex];
+      const record = pick.record;
       const {config, fault} = record;
-      pick.title = record.name;
-      warning.hidden = !record.warning;
-      warning.textContent = record.warning;
+      // Announce only on file changes, not on each redraw of the scope.
+      root.querySelector(".bb-announcement").textContent = record.warning;
       root.querySelector(".bb-actions strong").textContent = "多级故障 · " + fault[0] + " 条";
       root.querySelector(".bb-faults").textContent = Array.from({length:Math.min(4,fault[0])},(_,i) =>
         "故障 " + fault[1+i*3] + "　子码 " + fault[2+i*3] + "　等级 " + fault[3+i*3]).join("　 /　 ");
       faultGrid.innerHTML = fields.map((k,i)=>`<div>${k}<b>${fault[i]}</b></div>`).join("");
       configGrid.innerHTML = config.map((v,i)=>`<div>${code(i)}　通道${i%20+1}${i<20?"信号源选择":"采样间隔设定"}<b>${v}</b></div>`).join("");
-      disposers.get(root)?.();
-      disposers.set(root, BboxScope.mount(root.querySelector(".bb-body"),record,names,pick,session));
+      disposeScope?.();
+      disposeScope = BboxScope.mount(root.querySelector(".bb-body"),record,names,pick.element,session);
     }
 
     root.querySelector(".bb-actions button").onclick = () => {
-      const record = records[pick.selectedIndex], a = document.createElement("a");
+      const record = pick.record, a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv(record)],{type:"text/csv;charset=utf-8"}));
       a.download = record.name.split(/[\\/]/).pop().replace(/\.csv$/i,"")+" 处理结果.csv";
       a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),10000);
-    };
-    pick.onchange = event => {
-      event.stopPropagation();
-      draw();
     };
     draw();
   }

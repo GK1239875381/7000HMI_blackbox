@@ -83,7 +83,7 @@ function prepareNameplatePhoto(image) {
   const scale = Math.min(1, 1500 / Math.max(image.naturalWidth, image.naturalHeight));
   const width = canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
   const height = canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   context.fillStyle = "#fff";
   context.fillRect(0, 0, width, height);
   context.imageSmoothingQuality = "high";

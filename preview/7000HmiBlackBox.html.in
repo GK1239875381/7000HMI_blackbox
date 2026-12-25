@@ -236,6 +236,7 @@
   .software-photos .photo-item-footer { justify-content: flex-start; flex-wrap: wrap; min-width: 0; }
   .software-photos .photo-name, .photo-reading { flex: 1 0 100%; }
   .photo-reading { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .factory-card .photo-reading { font-variant-numeric: tabular-nums; word-break: keep-all; text-wrap: balance; }
   .software-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .software-group { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
   .software-group h3 { margin: 0 0 9px; font-size: 15px; }

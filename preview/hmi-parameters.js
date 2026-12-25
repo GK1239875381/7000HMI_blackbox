@@ -5,7 +5,7 @@ async function prepareFactoryParameterPhoto(croppedPhoto, threshold, radius) {
   const canvas = document.createElement("canvas");
   const width = canvas.width = screen.width;
   const height = canvas.height = screen.height;
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   context.drawImage(screen, 0, 0);
   screen.close();
   const pixels = context.getImageData(0, 0, width, height);
@@ -97,6 +97,20 @@ function parameterTableLayout(screen, group) {
   return best ? { scale: best.pitch / rowSpacing, top: best.first - best.pitch * 0.372, pitch: best.pitch } : fixed;
 }
 
+// Fit x and y as functions of row number. Keep gaps where a code was obscured.
+function fitParameterAxis(indexed, pitch) {
+  const mean = fn => indexed.reduce((sum, p) => sum + fn(p), 0) / indexed.length;
+  const center = mean(p => p.row);
+  const variance = mean(p => (p.row - center) ** 2);
+  if (!variance) return null;
+  const dx = mean(p => (p.row - center) * p.x) / variance;
+  const dy = mean(p => (p.row - center) * p.y) / variance;
+  const x = mean(p => p.x) - center * dx;
+  const y = mean(p => p.y) - center * dy;
+  if (Math.abs(dy - pitch) > pitch * 0.22 || indexed.some(p => Math.abs(y + dy * p.row - p.y) > pitch * 0.15)) return null;
+  return { x, y, dx, dy };
+}
+
 function locateParameterGrid(lines) {
   // Treat uncertain letters and separators as geometry hints only.
   const points = lines.filter(line => /^[A-Z][A-Z0-9][.:‐‑–—−-][A-Z0-9]{2,3}$/i.test(line.text.trim()))
@@ -113,7 +127,6 @@ function locateParameterGrid(lines) {
   const first = Math.min(...points.map(p => p.y));
   const pitch = gap * rowSpacing / codeColumnDistance;
   const anchors = [];
-  // Fit x and y as functions of row number. Keep gaps where a code was obscured.
   function fit(side, sideIndex) {
     const sorted = side.sort((a, b) => a.y - b.y);
     let row = Math.round((sorted[0].y - first) / pitch);
@@ -128,19 +141,63 @@ function locateParameterGrid(lines) {
       indexed.push({ ...point, row });
       anchors[sideIndex * 6 + row] = point.line;
     }
-    const mean = fn => indexed.reduce((sum, p) => sum + fn(p), 0) / indexed.length;
-    const center = mean(p => p.row);
-    const variance = mean(p => (p.row - center) ** 2);
-    const dx = mean(p => (p.row - center) * p.x) / variance;
-    const dy = mean(p => (p.row - center) * p.y) / variance;
-    const x = mean(p => p.x) - center * dx;
-    const y = mean(p => p.y) - center * dy;
-    if (Math.abs(dy - pitch) > pitch * 0.22 || indexed.some(p => Math.abs(y + dy * p.row - p.y) > pitch * 0.15)) return null;
-    return { x, y, dx, dy };
+    return fitParameterAxis(indexed, pitch);
   }
   const [left, right] = sides.map(fit);
   if (!left || !right || Math.abs(left.y - right.y) > pitch * 0.45) return null;
   return { left, right, anchors };
+}
+
+// Short pages lack a second axis. Measure the horizontal span from the headings
+// and the vertical step from actual codes, independent of the cropped image height.
+function locateSparseParameterGrid(lines, group) {
+  const points = lines.filter(line => line.confidence >= 80).map(line => ({
+    line, text: line.text.normalize("NFKC").trim().toUpperCase().replace(/[‐‑–—−]/g, "-"),
+    x: line.x + line.width / 2, y: line.y + line.height / 2
+  }));
+  const codes = points.filter(p => mixedParameterCode.test(p.text) && (group === "changed" || p.text.startsWith(group + "-")));
+  // Six plus two is the largest page with too few codes to fit both sides independently.
+  if (codes.length < 2 || codes.length > 8 || new Set(codes.map(p => p.text)).size !== codes.length) return null;
+  const headings = points.filter(p => p.text === "功能码").sort((a, b) => a.x - b.x);
+  const values = points.filter(p => p.text === "设定值");
+  if (!headings.length || headings.length > 2 || !values.length) return null;
+  const [first, second] = headings;
+  // On a single visible panel the two headings are a quarter of a panel apart.
+  const neighbor = second ?? values.find(p => p.x > first.x);
+  if (!neighbor) return null;
+  const span = (neighbor.x - first.x) * (second ? 1 : 4);
+  const rise = (neighbor.y - first.y) * (second ? 1 : 4);
+  const pitch = span * rowSpacing / codeColumnDistance;
+  if (span <= 0 || Math.abs(rise) > pitch * 0.65) return null;
+  const anchors = [];
+  const sides = headings.map(() => []);
+  for (const p of codes) {
+    const side = headings.findIndex(h => Math.abs(p.x - h.x) < span * 0.09);
+    if (side < 0) return null;
+    const header = headings[side];
+    const offset = (p.y - header.y) / pitch - 0.8;
+    const row = Math.round(offset);
+    const slot = side * 6 + row;
+    if (row < 0 || row > 5 || Math.abs(offset - row) > 0.35 || anchors[slot]) return null;
+    anchors[slot] = { ...p.line, text: p.text };
+    sides[side].push({ ...p, row });
+  }
+  const side = sides[1]?.length > sides[0].length ? 1 : 0;
+  const header = headings[side];
+  const hasValueHeading = values.some(p => Math.abs(p.x - header.x - span / 4) < span * 0.06
+    && Math.abs(p.y - header.y - rise / 4) < pitch * 0.25);
+  if (!hasValueHeading || sides[side].length < 2) return null;
+  const axis = fitParameterAxis(sides[side], pitch);
+  if (!axis || Math.abs(axis.dx) > pitch * 0.25) return null;
+  const project = direction => ({ ...axis, x: axis.x + direction * span, y: axis.y + direction * rise });
+  const left = project(-side);
+  const right = project(1 - side);
+  for (const [index, column] of sides.entries()) {
+    const base = index ? right : left;
+    if (column.some(p => Math.abs(p.y - base.y - p.row * base.dy) > pitch * 0.2
+      || Math.abs(p.x - base.x - p.row * base.dx) > span * 0.055)) return null;
+  }
+  return { left, right, anchors, sparse: true };
 }
 
 // Use the two column axes and their pitch ratio to undo perspective on the table plane.
@@ -154,7 +211,7 @@ function rectifyParameterGrid(source, { left, right }) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(height * 1.82);
   canvas.height = height;
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   const output = context.createImageData(canvas.width, height);
   output.data.fill(255);
   const { data, width } = pixels;
@@ -361,7 +418,7 @@ async function readFactoryCells(preparedPhoto, signal, group, language = "chi_si
   const layoutCanvas = document.createElement("canvas");
   layoutCanvas.width = screen.width;
   layoutCanvas.height = screen.height;
-  const layoutContext = layoutCanvas.getContext("2d");
+  const layoutContext = layoutCanvas.getContext("2d", { willReadFrequently: true });
   if (!fixedLayout && group !== "FF") layoutContext.drawImage(screen, 0, 0);
   const layout = fixedLayout ?? parameterTableLayout(group === "FF" ? screen
     : layoutContext.getImageData(0, 0, screen.width, screen.height), group);
@@ -418,7 +475,7 @@ async function readChangedParameterCodes(preparedPhoto, signal, layout) {
   const canvas = document.createElement("canvas");
   canvas.width = 240;
   canvas.height = 12 * factoryRowHeight;
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   context.fillStyle = "#fff";
   context.fillRect(0, 0, canvas.width, canvas.height);
   const regions = [];
@@ -449,7 +506,7 @@ async function readFactorySettings(preparedPhoto, signal, language, layout, grou
   const canvas = document.createElement("canvas");
   canvas.width = 240;
   canvas.height = 12 * factoryRowHeight;
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   context.fillStyle = "#fff";
   context.fillRect(0, 0, canvas.width, canvas.height);
   const regions = [];
@@ -585,11 +642,13 @@ function normalizedParameterUnit(text) {
   return /^(%|V|A|Ω|°C|Hz|ms|s|rpm|kW|kV|mA|W|MΩ)$/.test(text) ? text : "";
 }
 
+const parameterUnits = ["%", "Ω", "kΩ", "MΩ", "°C", "A", "V", "Hz", "ms", "s", "rpm", "kW", "kV", "mA", "W"];
+
 function selectFactoryUnit(readings, group, detectedUnit) {
   const units = readings.filter(word => word.confidence >= 60)
     .map(word => normalizedParameterUnit(word.text)).filter(Boolean);
   if (new Set(units).size === 1) return units[0];
-  const choices = ["%", "Ω", "kΩ", "MΩ", "°C", "A", "V", "Hz", "ms", "s", "rpm", "kW", "kV", "mA", "W"];
+  const choices = parameterUnits;
   const shapes = readings.map(reading => reading.shape);
   const match = chooseFactoryGlyph(choices, shapes, group === "F1" ? { limit: 0.53, gap: 0.06, agreement: 0.03 } : undefined);
   if (match || units.length || !detectedUnit) return match;
@@ -598,13 +657,80 @@ function selectFactoryUnit(readings, group, detectedUnit) {
     ? detectedUnit : "";
 }
 
+// Work on the enlarged, rectified grayscale image. A small degree mark or a
+// percent slash can disappear during the full-page background subtraction.
+function smallUnitShapes(context, mask, slot) {
+  const center = slot < 6 ? 0.842 : 0.842 + codeColumnDistance;
+  const row = 0.146 + (slot % 6) * rowSpacing;
+  const { width, height } = mask.canvas;
+  const pixels = context.getImageData(Math.round(center * rectifiedHeight) - width / 2,
+    Math.round(row * rectifiedHeight) - height / 2, width, height).data;
+  const shades = pixels.filter((_, i) => i % 4 === 0).sort();
+  const background = shades[Math.floor(shades.length * 0.7)];
+  const contrast = background - shades[25];
+  if (contrast < 15) return [];
+  const region = { x: 0, y: 0, width, height };
+  return [0.48, 0.60].map(fraction => {
+    const binary = mask.createImageData(width, height);
+    binary.data.fill(255);
+    const threshold = background - contrast * fraction;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] < threshold) binary.data.fill(0, i, i + 3);
+    }
+    mask.putImageData(binary, 0, 0);
+    return cleanFactoryCell(mask, region) ? describeFactoryGlyph(mask, region) : null;
+  });
+}
+
+function confirmUnitShape(shapes, candidate, peers) {
+  if (shapes.length !== 2 || !shapes.every(Boolean)) return "";
+  const [a, b] = shapes.map(shape => chooseFactoryGlyph(parameterUnits, [shape], { limit: 0.50 }));
+  if (!a || a !== b || (candidate && candidate !== a)) return "";
+  // Compare only with already confirmed readings, never other proposed repairs.
+  const matches = new Set(peers.filter(peer => peer.shapes.length === 2 && peer.shapes.every((sample, i) =>
+    sample && factoryShapeDistance(shapes[i], sample) < 0.30)).map(peer => peer.unit));
+  if (matches.size) return matches.size === 1 && matches.has(a) ? a : "";
+  return candidate === a ? a : "";
+}
+
+async function confirmSmallUnits(cropped, primary, secondary, signal) {
+  const paired = secondary.flatMap(row => {
+    const first = primary.find(p => p.slot === row.slot && p.code && p.code === row.code);
+    if (!first || (first.unit && row.unit && first.unit !== row.unit)) return [];
+    return [{ row, first, unit: first.unit || row.unit }];
+  });
+  const pending = paired.filter(p => !p.unit && (p.row.unitNeedsReview || p.first.unitNeedsReview));
+  if (!pending.length) return;
+  const bitmap = await createImageBitmap(await cropped);
+  const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  try {
+    signal.throwIfAborted();
+    context.canvas.width = bitmap.width;
+    context.canvas.height = bitmap.height;
+    context.drawImage(bitmap, 0, 0);
+  } finally {
+    bitmap.close();
+  }
+  const mask = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  mask.canvas.width = 78;
+  mask.canvas.height = 58;
+  const peers = paired.filter(p => p.unit).map(p => ({ unit: p.unit, shapes: smallUnitShapes(context, mask, p.row.slot) }));
+  for (const { row, first } of pending) {
+    const unit = confirmUnitShape(smallUnitShapes(context, mask, row.slot), first.unitCandidate, peers);
+    if (unit) {
+      row.unit = unit;
+      row.unitNeedsReview = false;
+    }
+  }
+}
+
 function hasUnitInk(reading) {
   // A narrow vertical rule can span almost the entire unit crop after rectification.
   const shape = reading.shape;
   return reading.visible && !(shape && shape.bottom - shape.top > factoryRowHeight * 0.7 && shape.ratio < 0.25);
 }
 
-async function readSupplementalParameters(cropped, photo, signal, group, detectedRows, fixedLayout) {
+async function readSupplementalParameters(cropped, photo, signal, group, detectedRows, fixedLayout, references) {
   const alternatePhoto = prepareFactoryParameterPhoto(cropped, 4, 3);
   const { layout, cells: primary } = await readFactoryCells(photo, signal, group, "chi_sim", fixedLayout);
   const { layout: alternateLayout, cells: alternate } = await readFactoryCells(alternatePhoto, signal, group, group === "changed" ? "eng" : "chi_sim", fixedLayout);
@@ -623,7 +749,8 @@ async function readSupplementalParameters(cropped, photo, signal, group, detecte
     if (anchor && !code) code = anchor.code;
     const unresolved = group === "changed" && code1.visible && code2.visible && value1.visible && value2.visible;
     if (!code && !unresolved) return [];
-    const value = selectFactorySetting([value1, value2, raw[index], alternateRaw[index], english[index], fine[index]], group);
+    const readings = [value1, value2, raw[index], alternateRaw[index], english[index], fine[index]];
+    const value = selectFactorySetting(readings, group);
     const detected = detectedRows.find(row => row.slot === index && row.code && row.code === code);
     let unit = selectFactoryUnit([unit1, unit2], group, detected?.unitCandidate);
     if (fixedLayout && !unit && detected?.unitCandidate && [unit1, unit2].some(word =>
@@ -632,7 +759,12 @@ async function readSupplementalParameters(cropped, photo, signal, group, detecte
     }
     const candidates = !code && unfiltered ? [...new Set([code1, code2, unfiltered[index]]
       .map(word => normalizeMixedParameterCode(word.text)).filter(Boolean))] : [];
-    return [{ code, candidates, slot: index, value, unit, unitNeedsReview: !unit && hasUnitInk(unit1) && hasUnitInk(unit2) }];
+    const row = { code, candidates, slot: index, value, unit, unitNeedsReview: !unit && hasUnitInk(unit1) && hasUnitInk(unit2) };
+    const reference = references?.get(code);
+    if (reference && detected && detected.value !== value) {
+      row.support = readings.filter(word => word?.text === reference && word.confidence > 0).length;
+    }
+    return [row];
   });
 }
 
@@ -685,7 +817,49 @@ function parseDetectedParameterRows(lines, pixels, group, grid) {
   });
 }
 
-function reconcileParameterRows(primary, secondary, group) {
+// The original and its grayscale crop share pixels. Use them to check the
+// position and spelling of a disputed value, not as two independent votes.
+function nativeParameterValues(lines, grid, group) {
+  const values = new Map();
+  if (!grid) return values;
+  const span = grid.right.x - grid.left.x;
+  for (const [slot, line] of grid.anchors.entries()) {
+    if (!line || line.confidence < 80) continue;
+    const code = line.text.trim().toUpperCase();
+    if (!mixedParameterCode.test(code) || (group !== "changed" && !code.startsWith(group + "-"))) continue;
+    const x = line.x + line.width / 2;
+    const y = line.y + line.height / 2;
+    const pitch = slot < 6 ? grid.left.dy : grid.right.dy;
+    const parts = lines.filter(part => {
+      const dx = (part.x + part.width / 2 - x) / span;
+      return dx > 0.12 && dx < 0.39 && Math.abs(part.y + part.height / 2 - y) < pitch * 0.32;
+    });
+    // A detached sign, point or digit requires manual review.
+    if (parts.length !== 1 || parts[0].confidence < 90) continue;
+    const value = parts[0].text.normalize("NFKC").trim().replace(/[−–]/g, "-");
+    if (validParameterSetting(value, group)) values.set(code, values.has(code) ? "" : value);
+  }
+  return values;
+}
+
+function confirmedParameterValue(a, b, reference, support = 0) {
+  if (!a || !b || a === b) {
+    const value = a || b;
+    return reference && reference !== value ? "" : value;
+  }
+  if (reference !== a && reference !== b) return "";
+  const other = reference === a ? b : a;
+  // Two separate supplemental readings must also contain the exact string.
+  if (support < 2 || !validParameterSetting(reference) || !validParameterSetting(other)) return "";
+  // A missing mark must not win against a visible sign or decimal point.
+  const sign = text => text.match(/^[+-]/)?.[0] ?? "";
+  if (sign(other) && sign(reference) !== sign(other)) return "";
+  if (other.includes(".") && (!reference.includes(".") ||
+      other.split(".")[1].length !== reference.split(".")[1].length)) return "";
+  return reference;
+}
+
+function reconcileParameterRows(primary, secondary, group, references) {
   const bySlot = new Map(primary.map(row => [row.slot, row]));
   for (const other of secondary) {
     const row = bySlot.get(other.slot);
@@ -700,7 +874,8 @@ function reconcileParameterRows(primary, secondary, group) {
     const confirmed = row.candidates.filter(code => other.candidates.includes(code));
     const code = conflict ? null : row.code ?? other.code ?? (confirmed.length === 1 ? confirmed[0] : null);
     const agreed = (a, b) => a && b && a !== b ? "" : a || b;
-    const value = conflict ? "" : agreed(row.value, other.value);
+    const reference = row.code && row.code === other.code ? references?.get(row.code) : undefined;
+    const value = conflict ? "" : confirmedParameterValue(row.value, other.value, reference, other.support);
     const unit = conflict ? "" : agreed(row.unit, other.unit);
     bySlot.set(other.slot, { code, candidates: conflict || code ? [] : candidates, slot: other.slot, value, unit,
       unitNeedsReview: !unit && Boolean(row.unit || other.unit || other.unitNeedsReview) });
@@ -737,8 +912,9 @@ async function readParameterTable(cropped, signal, group, grid) {
     needsReview: rows => rows.length < 12 || rows.some(row => !row.code || !row.value || !row.unit),
     async supplement(primary = []) {
       const enhanced = photo ?? prepareFactoryParameterPhoto(cropped, 3, 2);
-      const secondary = await readSupplementalParameters(cropped, enhanced, signal, group, primary, layout);
-      return reconcileParameterRows(primary, secondary, group);
+      const secondary = await readSupplementalParameters(cropped, enhanced, signal, group, primary, layout, grid?.nativeValues);
+      if (grid?.nativeValues) await confirmSmallUnits(cropped, primary, secondary, signal);
+      return reconcileParameterRows(primary, secondary, group, grid?.nativeValues);
     }
   });
 }
@@ -748,7 +924,13 @@ function parameterCoverage(rows) {
   return new Set(complete.map(row => row.code)).size;
 }
 
-function selectParameterPage(first, corrected) {
+function selectParameterPage(first, corrected, grid) {
+  if (grid?.sparse) {
+    // A projected column is a sampling aid only. Blank slots or a different
+    // identifier on the second pass must never create rows or displace a read.
+    corrected = corrected.filter(row => row.code && grid.anchors[row.slot]?.text === row.code);
+    if (first.some(row => !row.code || !corrected.some(other => other.code === row.code))) return first;
+  }
   const gain = parameterCoverage(corrected) - parameterCoverage(first);
   const units = rows => rows.filter(row => row.code && row.value && row.unit).length;
   if (gain < 0 || (!gain && units(corrected) <= units(first))) return first;
@@ -766,18 +948,61 @@ function selectParameterPage(first, corrected) {
 }
 
 async function readHmiParameterPhoto(image, signal, group) {
-  let rows = await readParameterTable(prepareSoftwareVersionPhoto(image), signal, group);
+  const cropped = prepareSoftwareVersionPhoto(image);
+  let native;
+  // At the detector's native resolution the fixed smoothing kernel can be
+  // wider than a stroke. Try an unfiltered crop before the enhanced fallback.
+  if (Math.max(image.naturalWidth, image.naturalHeight) <= 960) {
+    try {
+      native = await readPhotoWithOcr(cropped, signal, {
+        parse(lines) {
+          const grid = locateParameterGrid(lines);
+          if (!grid) return null;
+          return { values: nativeParameterValues(lines, grid, group), count: grid.anchors.filter(Boolean).length };
+        }
+      });
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
+  const useGray = native?.values.size >= 2;
+  let rows = useGray ? [] : await readParameterTable(cropped, signal, group);
+  let references;
   if (parameterCoverage(rows) < 12 || rows.some(row => row.unitNeedsReview)) {
     try {
       const canvas = hmiPhotoCanvas(image);
       const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
-      const grid = await readPhotoWithOcr(pixels, signal, { parse: locateParameterGrid });
+      const grid = await readPhotoWithOcr(pixels, signal, {
+        parse(lines) {
+          const grid = locateParameterGrid(lines) ?? locateSparseParameterGrid(lines, group);
+          if (grid && useGray) {
+            const raw = nativeParameterValues(lines, grid, group);
+            grid.nativeValues = new Map([...raw].filter(([code, value]) => value && native.values.get(code) === value));
+          }
+          return grid;
+        }
+      });
       if (grid) {
+        references = grid.nativeValues;
         const corrected = await readParameterTable(await rectifyParameterGrid(canvas, grid), signal, group, grid);
-        rows = selectParameterPage(rows, corrected);
+        rows = selectParameterPage(rows, corrected, grid);
       }
     } catch {
       signal.throwIfAborted();
+    }
+  }
+  if (useGray && (parameterCoverage(rows) < native.count || rows.some(row => row.unitNeedsReview))) {
+    // Retain the older enhanced pass as a fallback if grayscale left holes.
+    try {
+      const enhanced = await readParameterTable(cropped, signal, group);
+      // Do not let fallback overwrite a signed or decimal reading with a conflicting one.
+      const consistent = enhanced.filter(row => !references?.get(row.code) || references.get(row.code) === row.value);
+      if (rows.every(row => row.code && consistent.some(other => other.code === row.code))) {
+        rows = selectParameterPage(rows, consistent);
+      }
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!rows.length) throw error;
     }
   }
   if (!rows.some(row => row.code)) return [];
@@ -789,8 +1014,9 @@ function describeParameterPhoto(rows) {
   const codes = rows.filter(row => row.code).length;
   const values = rows.filter(row => row.value).length;
   const units = rows.filter(row => row.unit).length;
-  const review = parameterCoverage(rows) < rows.length || rows.some(row => row.unitNeedsReview);
-  return "功能码 " + codes + " · 设定值 " + values + " · 单位 " + units + (review ? " · 待核对" : "");
+  const confirmed = parameterCoverage(rows.filter(row => !row.unitNeedsReview));
+  const review = rows.length - confirmed;
+  return "功能码 " + codes + " · 设定值 " + values + " · 单位 " + units + " · 待核对 " + review + " 行";
 }
 
 function setupHmiParameters(card) {
