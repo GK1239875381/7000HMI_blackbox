@@ -760,6 +760,14 @@ async function readSupplementalParameters(cropped, photo, signal, group, detecte
     const candidates = !code && unfiltered ? [...new Set([code1, code2, unfiltered[index]]
       .map(word => normalizeMixedParameterCode(word.text)).filter(Boolean))] : [];
     const row = { code, candidates, slot: index, value, unit, unitNeedsReview: !unit && hasUnitInk(unit1) && hasUnitInk(unit2) };
+    if (fixedLayout && detected && !value) {
+      const digits = new Set(readings.filter(w => w?.confidence >= 40 && /^\d$/.test(w.text)).map(w => w.text));
+      if (digits.size === 1) row.digitHint = [...digits][0];
+    }
+    if (value && readings.filter(word => word?.text === value && word.confidence >= 75).length >= 2) row.strongSetting = true;
+    if (detected?.dotVisible && value === detected.value && supportsDecimal(readings, value)) {
+      row.dotSupported = true;
+    }
     const reference = references?.get(code);
     if (reference && detected && detected.value !== value) {
       row.support = readings.filter(word => word?.text === reference && word.confidence > 0).length;
@@ -813,20 +821,28 @@ function parseDetectedParameterRows(lines, pixels, group, grid) {
     const unitReading = cellReading(unitParts);
     const unit = unitReading?.confidence >= 80 ? normalizedParameterUnit(unitReading.text) : "";
     const unitCandidate = !unit && unitParts.length === 1 ? normalizedParameterUnit(unitParts[0].text.normalize("NFKC").trim()) : "";
-    return [{ code, candidates: code ? [] : [candidate], slot, value, unit, unitCandidate, unitNeedsReview: !unit && Boolean(unitReading || unitCandidate) }];
+    const row = { code, candidates: code ? [] : [candidate], slot, value, unit, unitCandidate, unitNeedsReview: !unit && Boolean(unitReading || unitCandidate) };
+    if (code && matched && value && grid.decimalCandidates?.get(code) === value &&
+        valueParts.length === 1 && reading.confidence >= 90 && visibleDecimal(pixels, valueParts[0], value)) {
+      row.dotVisible = true;
+    }
+    return [row];
   });
 }
 
 // The original and its grayscale crop share pixels. Use them to check the
 // position and spelling of a disputed value, not as two independent votes.
-function nativeParameterValues(lines, grid, group) {
+function nativeParameterValues(lines, grid, group, checkingDot = false) {
   const values = new Map();
   if (!grid) return values;
   const span = grid.right.x - grid.left.x;
   for (const [slot, line] of grid.anchors.entries()) {
-    if (!line || line.confidence < 80) continue;
+    if (!line) continue;
     const code = line.text.trim().toUpperCase();
     if (!mixedParameterCode.test(code) || (group !== "changed" && !code.startsWith(group + "-"))) continue;
+    // A weak zero or separator can locate a dot check only. It cannot supply a new code.
+    if (line.confidence < 80 && !(checkingDot && corroboratesParameterCode(line, code))) continue;
+    if (checkingDot && grid.anchors.filter(a => a && normalizeMixedParameterCode(a.text) === code).length !== 1) continue;
     const x = line.x + line.width / 2;
     const y = line.y + line.height / 2;
     const pitch = slot < 6 ? grid.left.dy : grid.right.dy;
@@ -840,6 +856,63 @@ function nativeParameterValues(lines, grid, group) {
     if (validParameterSetting(value, group)) values.set(code, values.has(code) ? "" : value);
   }
   return values;
+}
+
+// Never move a point, infer digits, change a sign or turn a decimal into an integer.
+function missingDecimal(integer, decimal) {
+  return /^\d+\.\d+$/.test(decimal) && decimal.replace(".", "") === integer;
+}
+
+function supportsDecimal(readings, decimal) {
+  const strong = readings.filter(r => r && r.confidence >= 80 && validParameterSetting(r.text, "changed"));
+  const exact = strong.filter(r => r.text === decimal).length;
+  return exact >= 3 && exact * 2 > strong.length &&
+    strong.every(r => r.text === decimal || missingDecimal(r.text, decimal));
+}
+
+// Verify the actual mark on the rectified grayscale line at two local contrasts.
+function visibleDecimal(pixels, line, value) {
+  const { x, y, width, height } = line;
+  if (width < 8 || height < 8 || x < 0 || y < 0 || x + width > pixels.width || y + height > pixels.height) return false;
+  const gray = new Uint8Array(width * height);
+  for (let j = 0; j < height; j++) {
+    for (let i = 0; i < width; i++) gray[j * width + i] = pixels.data[4 * ((y + j) * pixels.width + x + i)];
+  }
+  const sorted = gray.slice().sort();
+  const background = sorted[Math.floor(0.8 * sorted.length)];
+  const contrast = background - sorted[Math.floor(0.05 * sorted.length)];
+  if (contrast < 24) return false;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const mask = canvas.getContext("2d", { willReadFrequently: true });
+  return [0.36, 0.50].every(fraction => {
+    const binary = mask.createImageData(width, height);
+    binary.data.fill(255);
+    const threshold = background - fraction * contrast;
+    for (let i = 0; i < gray.length; i++) {
+      if (gray[i] < threshold) binary.data.fill(0, 4 * i, 4 * i + 3);
+    }
+    mask.putImageData(binary, 0, 0);
+    const glyphs = parameterCharacters(mask, { x: 0, y: 0, width, height });
+    const at = value.indexOf(".");
+    return decimalPosition(glyphs, value.length - 1) === at &&
+      glyphs.every((g, i) => i === at || g.bottom - g.top + 1 >= height * 0.45);
+  });
+}
+
+async function checkDecimalCrop(cropped, signal, group, candidates) {
+  try {
+    return await readPhotoWithOcr(cropped, signal, {
+      parse(lines) {
+        const gray = nativeParameterValues(lines, locateParameterGrid(lines), group, true);
+        return new Map([...candidates].filter(([code, value]) => gray.get(code) === value));
+      }
+    });
+  } catch {
+    signal.throwIfAborted();
+    return new Map();
+  }
 }
 
 function confirmedParameterValue(a, b, reference, support = 0) {
@@ -906,14 +979,19 @@ async function readParameterTable(cropped, signal, group, grid) {
   return readPhotoWithOcr(grid ? cropped : photo, signal, {
     parse(lines, pixels) {
       const rows = parseDetectedParameterRows(lines, pixels, group, grid);
-      if (grid && group !== "changed") confirmSequentialCandidates(rows);
+      if (grid) grid.direct = rows;
+      if (grid && !grid.audit && group !== "changed") confirmSequentialCandidates(rows);
       return rows;
     },
     needsReview: rows => rows.length < 12 || rows.some(row => !row.code || !row.value || !row.unit),
     async supplement(primary = []) {
       const enhanced = photo ?? prepareFactoryParameterPhoto(cropped, 3, 2);
       const secondary = await readSupplementalParameters(cropped, enhanced, signal, group, primary, layout, grid?.nativeValues);
+      if (grid) grid.extra = secondary;
       if (grid?.nativeValues) await confirmSmallUnits(cropped, primary, secondary, signal);
+      if (grid?.decimalCandidates?.size) {
+        grid.verifiedDecimals = new Map(secondary.filter(row => row.dotSupported).map(row => [row.code, row.value]));
+      }
       return reconcileParameterRows(primary, secondary, group, grid?.nativeValues);
     }
   });
@@ -940,15 +1018,486 @@ function selectParameterPage(first, corrected, grid) {
     const matches = first.filter(other => other.code === row.code);
     if (matches.length !== 1) return row;
     const [previous] = matches;
-    const value = row.value && previous.value && row.value !== previous.value ? "" : row.value || previous.value;
     const conflict = row.unit && previous.unit && row.unit !== previous.unit;
+    const verified = !conflict && missingDecimal(previous.value, row.value) &&
+      grid?.verifiedDecimals?.get(row.code) === row.value &&
+      corrected.filter(other => other.code === row.code).length === 1;
+    const value = row.value && previous.value && row.value !== previous.value && !verified ? "" : row.value || previous.value;
     const unit = conflict ? "" : row.unit || previous.unit;
     return { ...row, value, unit, unitNeedsReview: !unit && Boolean(conflict || row.unitNeedsReview) };
   });
 }
 
+// Keep original coordinates. A weak O/0 may locate a row, never supply its value.
+function parameterAnchor(line, group) {
+  const text = line.text.trim().toUpperCase().replace(/[.:‐‑–—−]/, "-");
+  if (!/^[A-Z][A-F0-9O]-\d{2,3}$/.test(text)) return "";
+  const code = text[0] + text.slice(1).replace("O", "0");
+  return group === "changed" || code.startsWith(group + "-") ? code : "";
+}
+
+function middleParameterSample(values) {
+  const sorted = values.slice().sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+function parameterGeometry(lines, group, bounds) {
+  const tokens = lines.map(line => ({ line, x: line.x + line.width / 2,
+    y: line.y + line.height / 2, code: parameterAnchor(line, group) }));
+  const codes = tokens.filter(p => p.code);
+  if (!codes.length || codes.length > 12) return null;
+  const slopes = [];
+  for (const a of codes) for (const b of codes) {
+    const dy = b.y - a.y;
+    if (dy > a.line.height && Math.abs(a.x - b.x) < 0.25 * dy) slopes.push(Math.atan2(a.x - b.x, dy));
+  }
+  let angle = middleParameterSample(slopes) ?? 0;
+  // With just one or two rows, the two headings give a longer baseline
+  // for the horizontal direction than a single pair of vertical anchors.
+  const headers = tokens.filter(t => t.line.text.trim() === "功能码" && t.line.confidence >= 90)
+    .sort((a, b) => a.x - b.x);
+  if (codes.length <= 2 && headers.length === 2) {
+    const dx = headers[1].x - headers[0].x;
+    const rise = headers[1].y - headers[0].y;
+    const headingAngle = Math.atan2(rise, dx);
+    if (dx > headers[0].line.width * 4 && Math.abs(headingAngle) < 0.25 &&
+        (!slopes.length || Math.abs(angle - headingAngle) < 0.08)) angle = headingAngle;
+  }
+  const c = Math.cos(angle), s = Math.sin(angle);
+  for (const t of tokens) {
+    t.u = t.x * c + t.y * s;
+    t.v = t.y * c - t.x * s;
+  }
+  const font = middleParameterSample(codes.map(p => p.line.height));
+  const pitchHint = middleParameterSample(codes.map(p => p.line.width * 6.25 / p.code.length));
+  const level = codes.map(({ line, u, v }) => ({ ...line, x: u - line.width / 2, y: v - line.height / 2 }));
+  const fitted = locateParameterGrid(level);
+  if (fitted) {
+    for (const axis of [fitted.left, fitted.right]) {
+      const { x, y, dx, dy } = axis;
+      Object.assign(axis, { x: c*x - s*y, y: s*x + c*y, dx: c*dx - s*dy, dy: s*dx + c*dy });
+    }
+    fitted.anchors = fitted.anchors.map(anchor => codes[level.indexOf(anchor)].line);
+  }
+  // Estimate the scale of each visible panel independently. Never project unseen rows.
+  const panels = [];
+  for (const p of codes.slice().sort((a, b) => a.u - b.u)) {
+    if (!panels.length || p.u - panels.at(-1)[0].u > pitchHint * 0.75) panels.push([]);
+    panels.at(-1).push(p);
+  }
+  if (panels.length > 2 || panels.some(panel => panel.length > 6)) return null;
+  const anchors = [], strips = [];
+  for (const [side, panel] of panels.entries()) {
+    panel.sort((a, b) => a.v - b.v);
+    const gaps = panel.slice(1).map((p, i) => p.v - panel[i].v);
+    if (gaps.some(d => d < pitchHint * 0.55)) return null;
+    const pitch = middleParameterSample(gaps.filter(d => d > pitchHint * 0.73 && d < pitchHint * 1.35)) ?? pitchHint;
+    for (const [index, point] of panel.entries()) {
+      const slot = side * 6 + index;
+      const nearby = tokens.filter(t => t !== point && !t.code &&
+        Math.abs(t.v - point.v) < pitch * 0.35 && t.u > point.u + pitch * 0.7 && t.u < point.u + pitch * 2.85);
+      const setting = nearby.length === 1 ? nearby[0] : null;
+      // A value normally begins about 1.38 line spacings after the center of the code.
+      const start = setting ? setting.u - setting.line.width / 2 - point.u : 0;
+      let span = panel.length === 1 && start > 1.1 * pitch && start < 1.65 * pitch
+        ? start / 0.19 : pitch * codeColumnDistance / rowSpacing;
+      const unitTokens = tokens.filter(t => !t.code && Math.abs(t.v - point.v) < pitch * 0.39 &&
+        t.u - point.u > span * 0.64 && t.u - point.u < span * 0.89);
+      if (unitTokens.length === 1 && normalizedParameterUnit(unitTokens[0].line.text)) {
+        const measured = (unitTokens[0].u - point.u) / 0.788;
+        if (Math.abs(measured / span - 1) < 0.09) span = measured;
+      }
+      // A cut-off prefix or last digit can still look like a valid shorter number.
+      const cut = token => bounds && token && (token.x <= 1 || token.y <= 1 ||
+        token.x + token.width >= bounds.width - 1 || token.y + token.height >= bounds.height - 1);
+      if (cut(point.line)) continue;
+      anchors[slot] = point.line;
+      strips.push({ ...point, slot, span, pitch, angle, setting: setting?.line,
+        fragmented: nearby.length > 1 || !!cut(setting?.line),
+        clippedUnit: unitTokens.length > 1 || !!cut(unitTokens[0]?.line), unit: unitTokens.length === 1 ? unitTokens[0].line : null });
+    }
+  }
+  return strips.length ? { anchors, strips, fitted, font, angle } : null;
+}
+
+// Pack only the observed rows for the existing table reader. The slot is local
+// to this image, so a missing row can never create a new sequential code.
+function renderParameterStrips(source, layout) {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(rectifiedHeight * 1.82);
+  canvas.height = rectifiedHeight;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.filter = "grayscale(1)";
+  ctx.imageSmoothingQuality = "high";
+  for (const { x, y, slot, span, pitch, angle } of layout.strips) {
+    const side = slot >= 6 ? codeColumnDistance : 0;
+    const cx = (side + 0.122) * rectifiedHeight;
+    const cy = (0.146 + slot % 6 * rowSpacing) * rectifiedHeight;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cx - 80, cy - 38, 696, 76);
+    ctx.clip();
+    ctx.translate(cx, cy);
+    ctx.scale(rectifiedHeight * codeColumnDistance / span, rectifiedHeight * rowSpacing / pitch);
+    ctx.rotate(-angle);
+    ctx.drawImage(source, -x, -y);
+    ctx.restore();
+  }
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Cannot render rows")), "image/png");
+  });
+}
+
+function reliableRowToken(line, group) {
+  if (!line || line.confidence < 85) return "";
+  const text = line.text.normalize("NFKC").trim().toUpperCase().replace(/[−–]/g, "-");
+  return validParameterSetting(text, group) ? text : "";
+}
+
+// Magnify the original cells by measured text height. This is independent of
+// the thresholded table pass and never treats absence of a unit as a vote.
+async function readParameterDetails(source, layout, signal, group) {
+  const canvas = document.createElement("canvas");
+  const width = 340, height = 104;
+  canvas.width = width * 2;
+  canvas.height = layout.strips.length * height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const regions = [];
+  for (const [i, strip] of layout.strips.entries()) {
+    const { x, y, pitch, span, angle, unit } = strip;
+    const scale = Math.min(5, 42 / layout.font, 154 / pitch);
+    for (const isUnit of [false, true]) {
+      const center = isUnit && unit ? [unit.x + unit.width / 2, unit.y + unit.height / 2] : null;
+      const offset = span * (isUnit ? 0.79 : 0.24);
+      const cx = center?.[0] ?? x + Math.cos(angle) * offset;
+      const cy = center?.[1] ?? y + Math.sin(angle) * offset;
+      const px = isUnit ? width : 0, py = i * height;
+      const w = Math.min(width - 10, Math.round(scale * span * (isUnit ? 0.16 : 0.205)));
+      const h = Math.min(height - 8, Math.round(scale * pitch * 0.59));
+      const left = px + Math.floor((width - w) / 2), top = py + Math.floor((height - h) / 2);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, top, w, h);
+      ctx.clip();
+      ctx.translate(px + width / 2, py + height / 2);
+      ctx.rotate(-angle);
+      ctx.scale(scale, scale);
+      ctx.drawImage(source, -cx, -cy);
+      ctx.restore();
+      const image = ctx.getImageData(left, top, w, h);
+      const gray = new Uint8Array(w * h);
+      for (let j = 0; j < gray.length; j++) gray[j] = image.data[j * 4 + 1];
+      const sorted = gray.slice().sort();
+      const bg = sorted[Math.floor(sorted.length * 0.7)];
+      const range = bg - sorted[Math.floor(sorted.length * 0.016)];
+      for (let j = 0; j < gray.length; j++) {
+        const ink = range >= 19 ? (bg - gray[j] - 0.18 * range) * 360 / range : 0;
+        image.data.fill(Math.max(0, Math.min(255, 255 - ink)), j * 4, j * 4 + 3);
+      }
+      ctx.putImageData(image, left, top);
+      regions.push({ x: px, y: py, width, height, characters: isUnit ? "" : parameterSettingCharacters(group) });
+    }
+  }
+  const blob = new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+  const result = await recognizeSupplementalText(blob, signal, { language: "eng", pageMode: "7", regions });
+  // A glyph can corroborate an OCR candidate; never fill a cell from its shape alone.
+  for (const [i, region] of regions.entries()) {
+    if (!cleanFactoryCell(ctx, region)) continue;
+    const shape = describeFactoryGlyph(ctx, region);
+    const strip = layout.strips[Math.floor(i / 2)];
+    if (i % 2) {
+      strip.unitSample = shape;
+      strip.unitShape = chooseFactoryGlyph(parameterUnits, [shape], { limit: 0.48, gap: 0.06 });
+    }
+    else strip.digitShape = chooseFactoryGlyph(Array.from("0123456789"), [shape], { limit: 0.42, gap: 0.09 });
+  }
+  const words = result.regions.map(region => {
+    const tokens = tesseractWords(region.words);
+    return tokens.length === 1 && tokens[0].confidence >= 75 ? tokens[0].text.trim() : "";
+  });
+  for (const [i, strip] of layout.strips.entries()) {
+    const value = words[i * 2].toUpperCase();
+    strip.detail = validParameterSetting(value, group) ? value : "";
+    strip.detailUnit = normalizedParameterUnit(words[i * 2 + 1]);
+    strip.detailScore = tesseractWords(result.regions[i*2].words)[0]?.confidence ?? 0;
+    strip.unitScore = tesseractWords(result.regions[i*2+1].words)[0]?.confidence ?? 0;
+  }
+}
+
+function auditVisibleParameters(layout, grid, rows, group) {
+  const checked = [];
+  for (const strip of layout.strips) {
+    const { code, line } = strip;
+    const slot = grid.anchors.indexOf(line);
+    if (slot < 0 || layout.strips.filter(other => other.code === code).length !== 1) continue;
+    const row = rows.find(r => r.slot === slot);
+    const primary = grid.direct?.find(r => r.slot === slot);
+    const other = grid.extra?.find(r => r.slot === slot);
+    if (!row || !corroboratesParameterCode(line, code) ||
+        [row, primary, other].some(r => r?.code && r.code !== code)) continue;
+    if (![primary, other].some(r => r?.code === code || r?.candidates.includes(code))) continue;
+    const raw = reliableRowToken(strip.setting, group);
+    const detected = primary?.value || "";
+    const supplement = other?.value || "";
+    const votes = [raw, detected, supplement, strip.detail].filter(Boolean);
+    let value = votes.find(v => votes.filter(other => other === v).length >= 2) || "";
+    if (!value && !raw && !detected && !strip.detail && other?.strongSetting) value = supplement;
+    if (!value && strip.digitShape && strip.digitShape === (supplement || other?.digitHint) &&
+        !raw && !detected && !strip.detail && !strip.setting?.text.match(/[.+−-]/)) value = strip.digitShape;
+    const confirmedMark = raw && raw === detected && raw === strip.detail;
+    const lostMark = v => confirmedMark && /^[+-]?\d+\.\d+$/.test(raw) &&
+      (missingDecimal(v, raw) || raw.replace(/^[+-]/, "").replace(".", "") === v);
+    const literal = strip.setting?.text.trim().replace(/[−–]/g, "-") ?? "";
+    const markConflict = (/^[+-]/.test(literal) && literal[0] !== value[0]) ||
+      (literal.includes(".") && literal.indexOf(".") !== value.indexOf("."));
+    if (strip.fragmented || markConflict || votes.some(v => v !== value && !lostMark(v))) value = "";
+    const rawUnit = strip.unit?.confidence >= 80 ? normalizedParameterUnit(strip.unit.text.trim()) : "";
+    const units = [rawUnit, primary?.unit, other?.unit, strip.detailUnit].filter(Boolean);
+    const seen = units[0] && (units[0] === primary?.unitCandidate || units[0] === strip.unitShape);
+    const unit = !strip.clippedUnit && (units.length >= 2 || seen) && new Set(units).size === 1 ? units[0] : "";
+    checked.push({ code, candidates: [], value, slot, unit,
+      unitNeedsReview: !unit && Boolean(units.length || row.unitNeedsReview || strip.unit || strip.unitShape || strip.clippedUnit) });
+  }
+  return checked;
+}
+
+// Full-page consensus is preserved. When the original token and the
+// rectified result disagree, recheck that cell without borrowing a neighbor.
+async function checkFullParameterReadings({ layout, source }, grid, rows, signal, group) {
+  const pending = [];
+  for (const strip of layout.strips) {
+    const slot = grid.anchors.indexOf(strip.line);
+    const row = rows.find(r => r.code === strip.code);
+    if (slot < 0 || !row || !corroboratesParameterCode(strip.line, row.code) ||
+        layout.strips.filter(s => s.code === row.code).length !== 1) continue;
+    const raw = reliableRowToken(strip.setting, group);
+    const rawUnit = strip.unit?.confidence >= 90 ? normalizedParameterUnit(strip.unit.text) : "";
+    if ((rawUnit && row.unit && rawUnit !== row.unit) || strip.clippedUnit) {
+      row.unit = "";
+      row.unitNeedsReview = true;
+    }
+    if (strip.fragmented) { row.value = ""; continue; }
+    if (!raw || raw === row.value) continue;
+    const detected = grid.direct?.find(r => r.slot === slot && r.code === row.code);
+    if (row.value && missingDecimal(raw, row.value) && detected?.value === row.value) continue;
+    const previous = row.value;
+    row.value = "";
+    const supplement = grid.extra?.find(r => r.slot === slot && r.code === row.code);
+    if (detected?.value === raw && strip.setting.confidence >= 90 &&
+        [previous, supplement?.value].every(v => !v || v === raw || missingDecimal(v, raw))) {
+      pending.push({ strip, row, raw });
+    }
+  }
+  if (!pending.length) return;
+  try {
+    await readParameterDetails(source, { ...layout, strips: pending.map(item => item.strip) }, signal, group);
+    for (const { strip, row, raw } of pending) if (strip.detail === raw) row.value = raw;
+  } catch { signal.throwIfAborted(); }
+}
+
+// Inspect the unfiltered cell, including margins where a thin sign could disappear.
+// Work in row coordinates so a rotated neighbour cannot supply evidence.
+function originalParameterCell(ctx, strip, start, end) {
+  const { pitch, span, angle, x, y } = strip;
+  const w = Math.round((end - start) * span), h = Math.round(0.56 * pitch);
+  if (w < 8 || h < 8) return null;
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const pixels = new Uint8Array(w * h);
+  const left = Math.floor(x + c * start * span - Math.abs(s) * h / 2 - 2);
+  const top = Math.floor(y + Math.min(s * start * span, s * end * span) - h / 2 - 2);
+  const rect = ctx.getImageData(left, top, w + Math.ceil(Math.abs(s) * h) + 5, h + Math.ceil(Math.abs(s) * w) + 5);
+  let n = 0, bright = 0;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const dx = span * start + i, dy = j - h / 2;
+    const u = Math.round(x + dx*c - dy*s), v = Math.round(y + dx*s + dy*c);
+    if (u < 0 || v < 0 || u >= ctx.canvas.width || v >= ctx.canvas.height) continue;
+    const off = ((v - top) * rect.width + u - left) * 4;
+    const green = rect.data[off + 1];
+    pixels[n++] = green;
+    if (green >= 249 && rect.data[off] >= 246 && rect.data[off+2] >= 246) bright++;
+  }
+  if (!n) return null;
+  const sorted = pixels.slice(0,n).sort();
+  const q = f => sorted[Math.floor(f * n)];
+  const bg = q(.7);
+  return { pixels, w, h, bg, dark: q(.01), min: q(0), max: q(.999),
+    complete: n === pixels.length, fraction: n / pixels.length,
+    obscured: q(.5) < 237 && bright >= Math.max(7, .006 * n) };
+}
+
+function cleanParameterBackground(cell) {
+  return cell?.complete && !cell.obscured && cell.h >= 16 && cell.bg > 80 && cell.bg < 237 &&
+    cell.bg - cell.dark <= 14 && cell.bg - cell.min <= 26 && cell.max - cell.bg <= 18;
+}
+
+// The sampling rectangle includes padding beyond the right-aligned unit.
+// A missing outer margin alone must not flag a previously clear row. This
+// exception never clears a review and never supplies a unit.
+function partialParameterUnit(cell, strip) {
+  if (!cell || cell.complete || cell.fraction <= .15) return false;
+  const paddingOnly = cell.fraction >= .8 && !strip.unit && !strip.clippedUnit &&
+    cell.bg - cell.min < 30 && !cell.obscured;
+  return !paddingOnly && (cell.fraction < .85 || strip.clippedUnit);
+}
+
+// Require visible ink at two thresholds. Keep the minus, dot and every digit
+// separate. A plain vertical line has neither the foot nor the cap of a one.
+function parameterMarkEvidence(cell, text) {
+  if (!cell?.complete || cell.obscured || cell.bg - cell.dark < 30) return false;
+  const { w, h, pixels, bg, dark } = cell;
+  return [0.40, 0.45].every(fraction => {
+    const threshold = bg - (bg - dark) * fraction;
+    const groups = [];
+    let part;
+    for (let x = 0; x < w; x++) {
+      const ink = [];
+      for (let y = 0; y < h; y++) if (pixels[y*w+x] < threshold) ink.push(y);
+      if (!ink.length) { part = null; continue; }
+      if (!part) {
+        part = { x, width:0, top:h, bottom:0, rows:new Uint16Array(h) };
+        groups.push(part);
+      }
+      part.width++;
+      part.top = Math.min(part.top,ink[0]);
+      part.bottom = Math.max(part.bottom,ink.at(-1));
+      for (const y of ink) part.rows[y]++;
+    }
+    if (groups.length !== text.length || groups[0].x < 1 || groups.at(-1).x + groups.at(-1).width >= w) return false;
+    const height = p => p.bottom - p.top + 1;
+    const base = Math.max(...groups.map(height));
+    if (base < h*.25 || base > h*.74) return false;
+    if (text === "1") {
+      const p=groups[0], mid=p.rows[p.top+Math.floor(base/2)];
+      return mid > 0 && p.width < .85*base && p.top > 0 && p.bottom < h-1 &&
+        Math.max(...p.rows.slice(p.top,p.top+2)) > mid && Math.max(...p.rows.slice(p.bottom-1)) > mid;
+    }
+    if (!/^-\d+\.\d+$/.test(text)) return false;
+    const digit = groups[1];
+    return groups.every((p,i) => {
+      if (!i) return p.width >= 1.35*height(p) && height(p) <= base*.35 &&
+        Math.abs((p.top+p.bottom-digit.top-digit.bottom)/2) < base*.27;
+      if (text[i] === ".") return height(p) <= base*.35 && p.width <= base*.37 &&
+        p.width*height(p) >= 2 && Math.abs(p.bottom-digit.bottom) <= base*.22;
+      return height(p) >= base*.72 && Math.abs(p.bottom-digit.bottom) < base*.25;
+    });
+  });
+}
+
+function disputedParameterValue(strip, row, main, extra, group) {
+  if (row.value || strip.fragmented || !main || !extra) return "";
+  const raw = reliableRowToken(strip.setting, group);
+  if (raw === "1" && !main.value && !extra.value && extra.digitHint === raw &&
+      strip.setting.width < strip.setting.height && strip.setting.height >= 6) return raw;
+  if (/^-\d+\.\d+$/.test(raw) && strip.setting.confidence >= 90 &&
+      main.value === raw && extra.value === raw.replace(".", "")) return raw;
+  return "";
+}
+
+async function reviewOriginalCells(original, grid, rows, signal, group) {
+  if (!original?.layout || !rows.length) return rows;
+  const { source, layout } = original;
+  const ctx = source.getContext("2d", {willReadFrequently:true});
+  const pending = [];
+  for (const strip of layout.strips) {
+    const { code } = strip;
+    const matches = rows.filter(r => r.code === code);
+    if (matches.length !== 1 || layout.strips.filter(s => s.code === code).length !== 1) continue;
+    const row = matches[0];
+    const slot = grid?.anchors.indexOf(strip.line) ?? -1;
+    const main = grid?.direct?.find(r => r.slot === slot);
+    const extra = grid?.extra?.find(r => r.slot === slot);
+    const setting = originalParameterCell(ctx, strip, .164, .354);
+    const unit = originalParameterCell(ctx, strip, .713, .868);
+    const label = strip.unit?.text.trim();
+    if (setting?.obscured) row.value = "";
+    const cut = partialParameterUnit(unit,strip);
+    const suspect = unit?.obscured || (cut && !row.unit) ||
+      (/^H[2E]$/i.test(label) && strip.unit.confidence >= 90);
+    if (suspect) { row.unit = ""; row.unitNeedsReview = true; }
+    if (slot < 0 || row.slot !== slot || !corroboratesParameterCode(strip.line, code) ||
+        main?.code !== code || extra?.code !== code) continue;
+    const value = disputedParameterValue(strip,row,main,extra,group);
+    const repair = value && parameterMarkEvidence(setting,value);
+    let checkUnit = false;
+    if (!suspect && !row.unit && row.unitNeedsReview && !strip.clippedUnit &&
+        !main.unit && !extra.unit && row.value && row.value === (main.value || extra.value)) {
+      if (!strip.unit && !strip.unitShape && !strip.detailUnit && !main.unitCandidate &&
+          !main.unitNeedsReview && !strip.fragmented && cleanParameterBackground(unit) &&
+          (strip.detail === row.value || strip.digitShape === row.value)) {
+        row.unitNeedsReview = false;
+      } else if (unit?.complete && strip.unit && /^H[Ez2]$/i.test(label) &&
+          (!main.unitCandidate || main.unitCandidate === "Hz") &&
+          rows.some(r => r !== row && r.unit === "Hz" && !r.unitNeedsReview && r.value)) {
+        checkUnit = true;
+      }
+    }
+    if (repair || checkUnit) pending.push({strip,row,value:repair ? value : "",checkUnit});
+  }
+  if (!pending.length) return rows;
+  try {
+    // Select the comparison set before accepting any new unit. A repaired
+    // unit must never be the reference for another pending item.
+    const peers = pending.some(p => p.checkUnit) ? layout.strips.filter(s =>
+      rows.some(r => r.code === s.code && r.value && r.unit === "Hz" && !r.unitNeedsReview) &&
+      !s.clippedUnit && !pending.some(p => p.strip === s)) : [];
+    const strips = [...pending.map(p => p.strip), ...peers].sort((a,b) => a.slot-b.slot);
+    await readParameterDetails(source, { ...layout, strips }, signal, group);
+    for (const {strip,row,value,checkUnit} of pending) {
+      if (value && strip.detail === value && strip.detailScore >= 90 &&
+          (value !== "1" || !strip.digitShape || strip.digitShape === value)) row.value = value;
+      if (checkUnit && strip.detailUnit === "Hz" && strip.unitShape === "Hz" && strip.unitScore >= 80 &&
+          strip.unitSample && peers.some(peer => peer.detailUnit === "Hz" && peer.unitShape === "Hz" &&
+            peer.unitSample && factoryShapeDistance(strip.unitSample, peer.unitSample) < 0.30)) {
+        row.unit = "Hz";
+        row.unitNeedsReview = false;
+      }
+    }
+  } catch { signal.throwIfAborted(); }
+  return rows;
+}
+
 async function readHmiParameterPhoto(image, signal, group) {
   const cropped = prepareSoftwareVersionPhoto(image);
+  // On a downsampled full-camera photo, the screen crop can contain far
+  // more readable codes than the entire frame. Keep its complete table.
+  const longEdge = Math.max(image.naturalWidth, image.naturalHeight);
+  const initial = longEdge > 2300 ? await readParameterTable(cropped, signal, group) : null;
+  if (initial && parameterCoverage(initial) === 12 && !initial.some(r => r.unitNeedsReview)) return initial;
+  // Read the untouched source once. Keep it separate from any thresholded
+  // rendering, even when the brightness crop or the heading detector fails.
+  let original;
+  try {
+    const source = hmiPhotoCanvas(image);
+    const pixels = source.getContext("2d").getImageData(0, 0, source.width, source.height);
+    const lines = await readPhotoWithOcr(pixels, signal, { parse: lines => lines });
+    const dense = locateParameterGrid(lines);
+    const sparse = !dense && locateSparseParameterGrid(lines, group);
+    const layout = parameterGeometry(lines, group, pixels);
+    original = { source, lines, layout };
+    if (!sparse && !dense && initial && parameterCoverage(initial) >= 3 &&
+        parameterCoverage(initial) > (layout?.strips.length ?? 0)) return initial;
+    // A whole-row offset can look like a valid two-column fit. Recheck
+    // which physical rows line up after deskewing before trusting the units.
+    const shifted = dense && layout?.fitted && layout.fitted.anchors.some((a, i) => a !== dense.anchors[i]);
+    if (layout && (!sparse || layout.fitted) && (!dense || shifted)) {
+      const grid = layout.fitted ?? layout;
+      grid.audit = true;
+      try {
+        await readParameterDetails(source, layout, signal, group);
+      } catch { signal.throwIfAborted(); }
+      const normalized = layout.fitted ? rectifyParameterGrid(source, grid) : renderParameterStrips(source, layout);
+      const results = await readParameterTable(await normalized, signal, group, grid);
+      return reviewOriginalCells(original, grid, auditVisibleParameters(layout, grid, results, group), signal, group);
+    }
+    if (!dense && !sparse && !layout) return [];
+  } catch {
+    signal.throwIfAborted();
+    if (original && !locateParameterGrid(original.lines)) return [];
+  }
   let native;
   // At the detector's native resolution the fixed smoothing kernel can be
   // wider than a stroke. Try an unfiltered crop before the enhanced fallback.
@@ -966,26 +1515,36 @@ async function readHmiParameterPhoto(image, signal, group) {
     }
   }
   const useGray = native?.values.size >= 2;
-  let rows = useGray ? [] : await readParameterTable(cropped, signal, group);
-  let references;
+  let rows = useGray ? [] : initial ?? await readParameterTable(cropped, signal, group);
+  let references, correctedGrid;
   if (parameterCoverage(rows) < 12 || rows.some(row => row.unitNeedsReview)) {
     try {
-      const canvas = hmiPhotoCanvas(image);
-      const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
-      const grid = await readPhotoWithOcr(pixels, signal, {
-        parse(lines) {
+      const canvas = original?.source ?? hmiPhotoCanvas(image);
+      const locate = lines => {
           const grid = locateParameterGrid(lines) ?? locateSparseParameterGrid(lines, group);
           if (grid && useGray) {
             const raw = nativeParameterValues(lines, grid, group);
             grid.nativeValues = new Map([...raw].filter(([code, value]) => value && native.values.get(code) === value));
+          } else if (grid && !grid.sparse && rows.some(row => row.code && /^\d+$/.test(row.value))) {
+            const raw = nativeParameterValues(lines, grid, group, true);
+            grid.decimalCandidates = new Map([...raw].filter(([code, value]) => {
+              const matches = rows.filter(row => row.code === code);
+              return matches.length === 1 && missingDecimal(matches[0].value, value);
+            }));
           }
           return grid;
-        }
-      });
+      };
+      const grid = original ? locate(original.lines) : await readPhotoWithOcr(
+        canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height), signal, { parse: locate });
       if (grid) {
         references = grid.nativeValues;
+        // Larger photos only pay for an extra grayscale read on a possible lost point.
+        if (grid.decimalCandidates?.size) {
+          grid.decimalCandidates = await checkDecimalCrop(cropped, signal, group, grid.decimalCandidates);
+        }
         const corrected = await readParameterTable(await rectifyParameterGrid(canvas, grid), signal, group, grid);
         rows = selectParameterPage(rows, corrected, grid);
+        correctedGrid = grid;
       }
     } catch {
       signal.throwIfAborted();
@@ -1005,8 +1564,13 @@ async function readHmiParameterPhoto(image, signal, group) {
       if (!rows.length) throw error;
     }
   }
+  if (original?.layout && correctedGrid && !correctedGrid.sparse) {
+    await checkFullParameterReadings(original, correctedGrid, rows, signal, group);
+  }
+  await reviewOriginalCells(original, correctedGrid, rows, signal, group);
   if (!rows.some(row => row.code)) return [];
-  return rows.filter(row => row.code || group === "changed");
+  return rows.filter(row => row.code || group === "changed").map(row =>
+    row.code ? row : { ...row, value: "", unit: "" });
 }
 
 function describeParameterPhoto(rows) {

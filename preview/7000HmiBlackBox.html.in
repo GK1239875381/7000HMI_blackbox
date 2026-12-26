@@ -860,6 +860,7 @@ const integer = /^[+-]?\d+$/;
 const nonzeroDigit = /[1-9]/;
 const validGroups = new Set(["fiberinfo", "loginfo", "multierr", "fcmodify"]);
 const csvExtension = /\.csv$/i;
+const bboxFilename = /^(\d{4})(\d{2})(\d{2}) (\d{2}_\d{2}_\d{2}_\d{1,3})\.csv$/i;
 const fiberInfoDirectory = /(?:^|[\\/])fiberinfo[\\/]/i;
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
@@ -874,6 +875,21 @@ function parseDeviceClock(text) {
   // UTC arithmetic preserves the device's wall-clock time without assigning it a time zone.
   const milliseconds = Date.parse(date + "Z");
   return Number.isFinite(milliseconds) && new Date(milliseconds).toISOString() === date + "Z" ? milliseconds : null;
+}
+
+// Used only for picker order. A date alone sorts after all timed files on that day.
+function bboxSortKey({ file, name }) {
+  const stamp = bboxFilename.exec(file);
+  if (stamp) {
+    const [, year, month, day, clock] = stamp;
+    const time = parseDeviceClock(year + "-" + month + "-" + day + " " + clock.replaceAll("_", ":"));
+    if (time !== null) return clockText(time);
+  }
+  const date = /^(\d{4})(\d{2})(\d{2})\.csv$/i.exec(file)
+    ?? /(?:^|[\\/])(\d{4})(\d{2})(\d{2})[\\/][^\\/]+$/.exec(name);
+  if (!date) return "";
+  const day = date.slice(1).join("-");
+  return parseDeviceClock(day + " 00:00:00:0") === null ? "" : day;
 }
 
 function parseOffset(text) {
@@ -905,7 +921,7 @@ function identifyMember(name, allowLoose = false) {
   if (bboxIndex >= 0 && csvExtension.test(file)) {
     return { name, file, group: "bboxinfo", root: parts.slice(0, bboxIndex).join("/") };
   }
-  if (/^\d{8} \d{2}_\d{2}_\d{2}_\d{1,3}\.csv$/i.test(file)) {
+  if (bboxFilename.test(file)) {
     return { name, file, group: "bboxinfo", root: null };
   }
   if (!allowLoose || !csvExtension.test(file)) return null;
@@ -1190,7 +1206,8 @@ async function readFieldMembers(title, members, readBytes, { reportMissingBbox =
   if (!members.length) throw new Error("未找到可识别的 HMI 导出文件。");
   const roots = new Set(members.map(entry => entry.root).filter(root => root !== null));
   if (roots.size > 1) throw new Error("检测到多个导出目录，请选择单次设备导出的文件。");
-  const data = { fiber: [], events: [], boxes: [], diagnostics: [], missingFiberInfo };
+  const data = { fiber: [], events: [], diagnostics: [], missingFiberInfo };
+  const boxes = [];
   let bbox = false;
   for (const entry of members) {
     try {
@@ -1201,13 +1218,15 @@ async function readFieldMembers(title, members, readBytes, { reportMissingBbox =
       if (entry.group === "bboxinfo" || candidate) {
         bbox = true;
         const box = Bbox.parse(utf8.decode(bytes), entry.name);
-        data.boxes.push(box);
+        boxes.push({ box, key: bboxSortKey(entry) });
         if (box.warning) data.diagnostics.push(entry.name + " · " + box.warning);
       } else readCsv(bytes, entry, data);
     }
     catch (error) { data.diagnostics.push(entry.name + " · " + error.message); }
   }
   if (reportMissingBbox && !bbox) data.diagnostics.push("本次导出没有 bboxinfo。");
+  boxes.sort((a, b) => b.key.localeCompare(a.key));
+  data.boxes = boxes.map(item => item.box);
   return buildFieldRecord(title, data);
 }
 

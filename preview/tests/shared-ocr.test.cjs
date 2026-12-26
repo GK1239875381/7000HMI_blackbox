@@ -104,6 +104,99 @@ test("native reads need a unique numeric token aligned with a reliable code on t
   assert.equal(nativeParameterValues(lines, grid, "F1").size, 0);
 });
 
+test("a lost point is the only permissible change to the original digit string", () => {
+  const { missingDecimal } = loadReaders();
+  assert.equal(missingDecimal("6000", "600.0"), true);
+  assert.equal(missingDecimal("00200", "002.00"), true);
+  for (const [a, b] of [["600.0", "6000"], ["60.00", "600.0"], ["6000", "600.00"],
+    ["-6000", "600.0"], ["6000", "-600.0"], ["6000", "600."], ["6F00", "6F0.0"]]) {
+    assert.equal(missingDecimal(a, b), false);
+  }
+});
+
+test("supplemental votes need a strong majority and cannot contradict digits, signs or point position", () => {
+  const { supportsDecimal } = loadReaders();
+  const read = (text, confidence = 95) => ({ text, confidence });
+  const pass = extras => supportsDecimal([read("600.0"), read("600.0"), ...extras], "600.0");
+  assert.equal(pass([read("600.0"), read("6000"), read("6000"), null]), true);
+  assert.equal(pass([read("600.0", 79)]), false);
+  assert.equal(pass([read("600.0"), ...Array(3).fill(read("6000"))]), false);
+  for (const text of ["60.00", "-600.0", "600.1", "600.00", "6F"]) {
+    assert.equal(pass([read("600.0"), read(text)]), false);
+  }
+});
+
+test("the raw and gray dot check can use a weak zero only with a unique code and a single value token", () => {
+  const { nativeParameterValues } = loadReaders();
+  const code = { ...label("F0-15", 580, 430, 72), scores: [.99, .72, .99, .99, .99] };
+  const value = label("600.0", 695, 432);
+  const read = (anchors, lines, verify = true) => nativeParameterValues(lines, {
+    anchors, left: { x: 100, dy: 64 }, right: { x: 580, dy: 64 }
+  }, "changed", verify).get("F0-15");
+  assert.equal(read([code], [value], false), undefined);
+  assert.equal(read([code], [value]), "600.0");
+  assert.equal(read([{ ...code, scores: [.99, .99, .99, .99, .72] }], [value]), undefined);
+  assert.equal(read([code, label("FO-15", 580, 494)], [value]), undefined);
+  assert.equal(read([code], [value, label("-", 660, 432)]), undefined);
+  assert.equal(read([code], [label("600.0", 695, 496)]), undefined);
+});
+
+test("verify the point on both grayscale masks, rejecting weak speckles and wrong positions", () => {
+  const ctx = loadReaders();
+  const width = 50, height = 20;
+  const plane = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(210) };
+  let bitmap;
+  const mask = {
+    createImageData: () => ({ data: new Uint8ClampedArray(width * height * 4) }),
+    putImageData: img => { bitmap = img.data; },
+    getImageData(x, y, w, h) {
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let j = 0; j < h; j++) {
+        const start = ((j + y) * width + x) * 4;
+        data.set(bitmap.subarray(start, start + w * 4), j * w * 4);
+      }
+      return { data };
+    }
+  };
+  ctx.document = { createElement: () => ({ getContext: () => mask }) };
+  const block = (x, y, w, h, level) => {
+    for (let j = y; j < y + h; j++) plane.data.fill(level, (j * width + x) * 4, (j * width + x + w) * 4);
+  };
+  for (const x of [2, 12, 22, 38]) block(x, 2, 7, 16, 110);
+  const check = value => ctx.visibleDecimal(plane, { x: 0, y: 0, width, height }, value);
+  assert.equal(check("600.0"), false);
+  block(32, 15, 3, 3, 168);
+  assert.equal(check("600.0"), false);
+  block(32, 15, 3, 3, 110);
+  assert.equal(check("600.0"), true);
+  assert.equal(check("60.00"), false);
+});
+
+test("only a verified decimal on a unique matching code can supersede a missing dot", () => {
+  const { selectParameterPage } = loadReaders();
+  const first = { code: "F0-15", value: "6000", unit: "", slot: 3 };
+  const corrected = { code: "F0-15", value: "600.0", unit: "Hz", slot: 10 };
+  const next = { code: "F0-17", value: "8.0", unit: "", slot: 11 };
+  const pick = (code, value, prior = first, rest = [next]) =>
+    selectParameterPage([prior], [corrected, ...rest], { verifiedDecimals: new Map([[code, value]]) })[0].value;
+  assert.equal(pick("F0-15", "600.0"), "600.0");
+  assert.equal(pick("F0-17", "600.0"), "");
+  assert.equal(pick("F0-15", "60.00"), "");
+  assert.equal(pick("F0-15", "600.0", first, [next, corrected]), "");
+  assert.equal(pick("F0-15", "600.0", { ...first, unit: "V" }), "");
+  for (const value of ["-6000", "60.00", "6001"]) assert.equal(pick("F0-15", "600.0", { ...first, value }), "");
+});
+
+test("a missing grayscale pass supplies no decimal evidence and cancellation is propagated", async () => {
+  const ctx = loadReaders();
+  const job = new AbortController();
+  const verify = () => ctx.checkDecimalCrop({}, job.signal, "changed", new Map([["F0-15", "600.0"]]));
+  ctx.readPhotoWithOcr = async () => { throw Error("offline worker unavailable"); };
+  assert.equal((await verify()).size, 0);
+  job.abort();
+  await assert.rejects(verify(), { name: "AbortError" });
+});
+
 test("a disputed number needs an exact reference and two corroborating supplemental reads", () => {
   const { confirmedParameterValue: decide } = loadReaders();
   assert.equal(decide("0.083", "-0.083", "-0.083", 2), "-0.083");

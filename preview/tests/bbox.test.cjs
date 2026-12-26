@@ -25,6 +25,24 @@ test("bbox keeps both unsigned headers, handles each BOM and converts all channe
   });
   assert.match(box.csv(b),/编码器速度,20260101 00:00:00:9,0,32767,-32768,-1,19/);
 });
+test("waveforms open newest first by device filename, including variable-width milliseconds",async()=>{
+  const names = [
+    "20261224 15_12_21_584.csv", "20261224 10_56_56_988.csv", "20261224 13_42_40_824.csv",
+    "20261225 15_43_49_423.csv", "20261225 15_43_49_9.csv", "20261225 15_43_49_68.CSV"
+  ];
+  const record = await ctx.loadLocalCsv(names.map(name => file(name)), "现场", false);
+  assert.deepEqual(Array.from(record.boxes, b => b.name), [3,5,4,0,2,1].map(i => names[i]));
+});
+test("waveforms fall back to the date directory and keep ties and undated files in import order",async()=>{
+  const paths = [
+    "SD/bboxinfo/z.csv", "SD/bboxinfo/20261224/renamed.csv", "SD/bboxinfo/20261223 23_59_59_999.csv",
+    "SD/bboxinfo/20260230 00_00_00_000.csv", "SD\\bboxinfo\\a\\20261224 00_00_00_0.csv",
+    "SD/bboxinfo/b/20261224 00_00_00_000.csv", "SD/bboxinfo/a.csv"
+  ];
+  const files = paths.map(path => file(path.split(/[\\/]/).pop(),raw,path));
+  const record = await ctx.loadLocalCsv(files, "SD", true);
+  assert.deepEqual(Array.from(record.boxes, b => b.name), [4,5,1,2,0,3,6].map(i => paths[i]));
+});
 test("bbox isolates damaged records and preserves valid siblings",async()=>{
   const files=[file("a.csv",raw,"SD/bboxinfo/day/a.csv"),file("b.csv",raw.replace(",32767,",",,"),"SD/bboxinfo/day/b.csv")];
   const record=await ctx.loadLocalCsv(files,"SD",true);
